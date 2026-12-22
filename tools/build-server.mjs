@@ -45,6 +45,16 @@ try {
   const src = path.join(work, "src");
   const tool = path.join(work, "tool");
   npmInstall(src, `${PKG}@${version}`, `--os=${platform}`, `--cpu=${arch}`);
+  // better-sqlite3 12.x no trae el binario en el paquete (13.x sí): lo baja su
+  // script de instalación, que --ignore-scripts saltea.
+  const sqliteDir = path.join(src, "node_modules", "better-sqlite3");
+  const hasBinding =
+    fs.existsSync(sqliteDir) &&
+    fs.readdirSync(sqliteDir, { recursive: true }).some((f) => String(f).endsWith(".node"));
+  if (fs.existsSync(sqliteDir) && !hasBinding) {
+    console.log("Descargando el binario nativo de better-sqlite3...");
+    execFileSync(process.execPath, [npmCli(), "rebuild", "better-sqlite3"], { cwd: src, stdio: "inherit" });
+  }
   npmInstall(tool, "esbuild@0.28.2");
   const { build } = createRequire(path.join(tool, "package.json"))("esbuild");
 
