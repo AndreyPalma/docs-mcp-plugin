@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { resetStore } from "./actions.mjs";
+import { clearSidecar, resetStore } from "./actions.mjs";
 
 test("resetStore borra documents.db* y el sidecar, y conserva installation.id", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "reset-"));
@@ -15,6 +15,17 @@ test("resetStore borra documents.db* y el sidecar, y conserva installation.id", 
     fs.mkdirSync(path.join(dir, "respaldo-3.7.1-20260101-000000"));
     resetStore(dir);
     assert.deepEqual(fs.readdirSync(dir).sort(), ["installation.id", "respaldo-3.7.1-20260101-000000"]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("clearSidecar borra el sidecar de hashes que git no puede restaurar", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sidecar-"));
+  try {
+    fs.writeFileSync(path.join(dir, ".migration-hashes.json"), JSON.stringify({ "000-initial-schema.sql": "0".repeat(64) }));
+    clearSidecar(dir);
+    assert.equal(fs.existsSync(path.join(dir, ".migration-hashes.json")), false);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

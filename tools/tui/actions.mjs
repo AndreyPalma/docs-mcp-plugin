@@ -39,6 +39,11 @@ export function resetStore(dir = STORE) {
   }
 }
 
+/** Borra el sidecar de hashes de migraciones aplicadas de un store. */
+export function clearSidecar(dir = STORE) {
+  fs.rmSync(path.join(dir, ".migration-hashes.json"), { force: true });
+}
+
 /**
  * Devuelve el repo (servidor, datos y manifiestos) al estado del último commit.
  * El sidecar de hashes está gitignoreado y describe la base que se está descartando:
@@ -51,5 +56,5 @@ export function restoreRepo() {
   try {
     git(["clean", "-fd", "server", "data"]);
   } catch {}
-  fs.rmSync(path.join(STORE, ".migration-hashes.json"), { force: true });
+  clearSidecar();
 }
