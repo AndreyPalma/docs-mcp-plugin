@@ -1,7 +1,7 @@
 // Pruebas de la lógica pura del control de riesgos de una actualización.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { analyze, compareVersions, destructiveStatements } from "./risks.mjs";
+import { analyze, compareVersions, destructiveStatements, pickVersion } from "./risks.mjs";
 
 const ok = (counts) => ({ counts, integrity: "ok", fk: 0 });
 const counts = { libraries: 1, versions: 1, pages: 18, documents: 155, vectors: 0, embeddings: 0 };
@@ -86,6 +86,15 @@ test("compareVersions maneja dos dígitos y betas", () => {
   assert.ok(compareVersions("3.7.1", "3.7.10") < 0);
   assert.ok(compareVersions("3.8.0-beta.1", "3.8.0-beta.2") < 0);
   assert.ok(compareVersions("3.8.0", "3.8.0-beta.2") > 0);
+});
+
+test("pickVersion acepta versiones exactas, con v y 'latest'", () => {
+  const versions = ["3.2.0", "3.7.1", "2.9.0"];
+  assert.equal(pickVersion(versions, "3.2.0"), "3.2.0");
+  assert.equal(pickVersion(versions, " v3.2.0 "), "3.2.0");
+  assert.equal(pickVersion(versions, "latest"), "3.7.1");
+  assert.equal(pickVersion(versions, "3.9.9"), null);
+  assert.equal(pickVersion(versions, ""), null);
 });
 
 test("analyze limpio no reporta nada", () => {

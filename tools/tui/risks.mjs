@@ -28,6 +28,14 @@ export function compareVersions(a, b) {
   return pa.pre < pb.pre ? -1 : 1;
 }
 
+/** Elige una versión de la lista de npm. Devuelve la versión exacta o null. */
+export function pickVersion(versions, input) {
+  const want = String(input ?? "").trim().replace(/^v/i, "");
+  if (!want) return null;
+  if (/^(latest|ultima|última)$/i.test(want)) return [...versions].sort(compareVersions).pop() ?? null;
+  return versions.includes(want) ? want : null;
+}
+
 /** Sentencias de una migración que pueden destruir datos o reescribirlos. */
 export function destructiveStatements(sql) {
   const clean = String(sql)

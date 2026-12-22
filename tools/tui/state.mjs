@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { ADMIN_URL, DATA_DIR, PKG, ROOT, STORE, currentVersion, npmCli, serverJs } from "../lib.mjs";
+import { compareVersions } from "./risks.mjs";
 
 export const STORE_DB = path.join(STORE, "documents.db");
 
@@ -51,6 +52,22 @@ export function latestVersion() {
       timeout: 30_000,
     }).trim();
     return out || null;
+  } catch {
+    return null;
+  }
+}
+
+/** Todas las versiones publicadas en npm, ordenadas por semver. */
+export function availableVersions() {
+  try {
+    const out = execFileSync(process.execPath, [npmCli(), "view", PKG, "versions", "--json"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 30_000,
+    });
+    const list = JSON.parse(out);
+    const arr = Array.isArray(list) ? list : [list];
+    return arr.filter((v) => /^\d+\.\d+\.\d+/.test(v)).sort(compareVersions);
   } catch {
     return null;
   }

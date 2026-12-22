@@ -5,15 +5,15 @@ import fs from "node:fs";
 import path from "node:path";
 import * as readline from "node:readline/promises";
 import { ADMIN_URL, DATA_DIR, ROOT, mb } from "./lib.mjs";
-import { analyze, compareVersions } from "./tui/risks.mjs";
+import { analyze, compareVersions, pickVersion } from "./tui/risks.mjs";
 import {
-  destructivePending, editedApplied, outOfOrder, pendingMigrations, recordApplied,
+  destructivePending, editedApplied, listMigrations, outOfOrder, pendingMigrations, recordApplied,
 } from "./tui/migrations.mjs";
 import { rehearsal } from "./tui/preflight.mjs";
-import { backupStore, buildVersion, publishVersion, restoreRepo } from "./tui/actions.mjs";
+import { backupStore, buildVersion, publishVersion, resetStore, restoreRepo } from "./tui/actions.mjs";
 import {
-  adminOpen, compiledVersion, gitBranch, gitDirtyList, latestVersion, measure, measureStoreCopy,
-  pluginVersion, publishedVersion, snapshotInfo, storeSize,
+  adminOpen, availableVersions, compiledVersion, gitBranch, gitDirtyList, latestVersion, measure,
+  measureStoreCopy, pluginVersion, publishedVersion, snapshotInfo, storeSize,
 } from "./tui/state.mjs";
 import { dashboard } from "./tui/dashboard.mjs";
 
@@ -111,6 +111,7 @@ function menu(st) {
   else if (st.latest) lines.push(`   ${c.dim("2")}  ${c.dim(`Actualizar · ya estás en la última (${st.published})`)}`);
   else lines.push(`   ${c.dim("2")}  ${c.dim("Actualizar · no se pudo consultar npm")}`);
   lines.push(`   ${c.bold("3")}  Dashboard web`);
+  lines.push(`   ${c.bold("4")}  Instalar una versión (pruebas)`);
   lines.push(`   ${c.bold("q")}  Salir`);
   lines.push("");
   return lines.join("\n");
@@ -330,6 +331,114 @@ async function updateFlow(st) {
   }
 }
 
+function printVersionGrid(versions, published, latest) {
+  const cell = (v) => `${v}${v === published ? "*" : " "}${v !== published && v === latest ? "^" : " "}`;
+  const cols = 4;
+  for (let i = 0; i < versions.length; i += cols) {
+    console.log("   " + versions.slice(i, i + cols).map((v) => cell(v).padEnd(16)).join(""));
+  }
+}
+
+function verifyInstalled(version) {
+  const errors = [];
+  const base = verifyPublished(version, { counts: {} });
+  errors.push(...base.errors);
+  let applied = 0;
+  try {
+    const m = measureStoreCopy();
+    applied = m.applied.length;
+    const expected = listMigrations(version).length;
+    if (applied !== expected) errors.push(`la base tiene ${applied} migraciones aplicadas y ${version} trae ${expected}`);
+    if (m.integrity !== "ok") errors.push(`base: integrity_check ${m.integrity}`);
+    if (m.fk > 0) errors.push(`base: foreign_key_check ${m.fk}`);
+  } catch (e) {
+    errors.push("no pude medir la base: " + e.message);
+  }
+  return { errors, hash: base.hash, size: base.size, applied };
+}
+
+async function installFlow(st) {
+  if (st.admin) {
+    console.log(c.red(`\n  La administración está abierta en ${ADMIN_URL}.`));
+    console.log("  Cerrala primero (opción 3 → Enter) y volvé a intentar.");
+    return pause();
+  }
+  if (st.dirty.length) {
+    console.log(c.red("\n  El repo tiene cambios sin commitear:"));
+    for (const f of st.dirty.slice(0, 10)) console.log("    " + f);
+    console.log("  Para instalar una versión el repo tiene que estar limpio: la red de seguridad es git.");
+    return pause();
+  }
+  const versions = availableVersions();
+  if (!versions?.length) {
+    console.log(c.red("\n  No pude consultar las versiones publicadas en npm."));
+    return pause();
+  }
+
+  clear();
+  console.log(c.bold("\n  Instalar una versión de @arabold/docs-mcp-server en limpio\n"));
+  console.log(c.dim("  * = publicada ahora   ^ = última en npm\n"));
+  printVersionGrid(versions, st.published, st.latest);
+  const input = (await ask(c.dim("\n  versión (o 'q' para volver) › "))).trim();
+  if (!input || input.toLowerCase() === "q") return;
+  const version = pickVersion(versions, input);
+  if (!version) {
+    console.log(c.red(`\n  "${input}" no es una versión publicada de @arabold/docs-mcp-server.`));
+    return pause();
+  }
+
+  console.log(`\n  Instalar Grounded Docs ${c.bold(version)} ${c.red("EN LIMPIO")} — destructivo con la base\n`);
+  console.log(c.dim(`   · compila ${version} en server/ (reemplaza ${st.compiled ?? "la versión actual"})`));
+  console.log(c.dim(`   · borra data/store/documents.db y crea una base NUEVA vacía con las migraciones de ${version}`));
+  console.log(c.dim(`   · publica el snapshot y repunta mcp.json a ${version}`));
+  console.log(c.dim("   Antes respalda la base actual en data/store/respaldo-… y todo sigue en git."));
+  const confirm = (await ask(`\n  Escribí ${c.bold(version)} para confirmar (otra cosa cancela): `)).trim();
+  if (confirm !== version) {
+    console.log(c.yellow("\n  No coincide: no se hizo nada."));
+    return pause();
+  }
+
+  let backup = null;
+  try {
+    step("Respaldando la base actual");
+    backup = backupStore(st.published ?? "actual");
+    console.log(c.dim("    " + path.relative(ROOT, backup)));
+
+    step(`Compilando Grounded Docs ${version}`);
+    buildVersion(version);
+
+    step("Reseteando la base editable");
+    resetStore();
+
+    step("Publicando (la base nueva se crea con las migraciones de la versión)");
+    publishVersion(version);
+
+    step("Verificando");
+    const check = verifyInstalled(version);
+    if (check.errors.length) {
+      for (const e of check.errors) console.log(c.red("    ✖ " + e));
+      restoreRepo();
+      return pause(c.red("La verificación falló: repo restaurado al estado anterior"));
+    }
+
+    console.log(c.green(`\n  ✔ Grounded Docs ${version} instalada en limpio`));
+    console.log(`    base       ${check.applied} migraciones aplicadas  (data/store/documents.db)`);
+    console.log(`    snapshot   data/${check.hash}/documents.db  (${mb(check.size)} MB)`);
+    console.log(`    plugin     ${pluginVersion()}`);
+    if (backup) console.log(c.dim(`    respaldo   ${path.relative(ROOT, backup)}`));
+    if (st.latest && version !== st.latest) {
+      console.log(c.dim(`\n    Volvé al menú: la opción 2 va a ofrecer actualizar a ${st.latest}.`));
+    }
+    return pause();
+  } catch (e) {
+    restoreRepo();
+    console.log(c.red("\n  " + (e.message ?? String(e)).split("\n").slice(0, 8).join("\n  ")));
+    console.log(c.yellow("  Falló la instalación: repo restaurado al estado anterior."));
+    if (backup) console.log(c.dim("  Respaldo de la base: " + path.relative(ROOT, backup)));
+    return pause();
+  }
+}
+
 async function main() {
   while (true) {
     const st = await readState();
@@ -340,6 +449,7 @@ async function main() {
     if (opt === "1") await showStatus(st);
     else if (opt === "2") await updateFlow(st);
     else if (opt === "3") await dashboard(ask);
+    else if (opt === "4") await installFlow(st);
     else if (opt === "q" || opt === "0") break;
     else if (opt !== "") {
       console.log(c.yellow("  Opción no válida."));

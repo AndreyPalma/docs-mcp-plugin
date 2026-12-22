@@ -29,6 +29,15 @@ export function backupStore(version) {
   return dir;
 }
 
+/** Borra la base editable y el sidecar de hashes: la próxima apertura la crea desde cero. */
+export function resetStore() {
+  for (const name of fs.readdirSync(STORE)) {
+    if (name.startsWith("documents.db") || name === ".migration-hashes.json") {
+      fs.rmSync(path.join(STORE, name), { force: true });
+    }
+  }
+}
+
 /** Devuelve el repo (servidor, datos y manifiestos) al estado del último commit. */
 export function restoreRepo() {
   try {
