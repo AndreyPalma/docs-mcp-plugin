@@ -141,5 +141,14 @@ try {
   console.log(`Archivo más grande: ${sizes[0][1]} (${mb(sizes[0][0])} MB; GitHub admite hasta 100)`);
   if (sizes[0][0] > 100 * 1024 * 1024) throw new Error("GitHub rechazará ese archivo.");
 } finally {
-  fs.rmSync(work, { recursive: true, force: true });
+  // En Windows esbuild.exe puede seguir tomado un instante: la limpieza del temporal
+  // nunca puede hacer fallar un build que ya terminó bien.
+  for (let i = 0; i < 4; i++) {
+    try {
+      fs.rmSync(work, { recursive: true, force: true });
+      break;
+    } catch {
+      await new Promise((r) => setTimeout(r, 400));
+    }
+  }
 }
