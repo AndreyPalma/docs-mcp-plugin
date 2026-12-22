@@ -1,0 +1,357 @@
+// TUI de mantenimiento del plugin Grounded Docs.
+//   node tools/tui.mjs
+// Tres opciones: ver estado, actualizar y dashboard web. El resto es automático.
+import fs from "node:fs";
+import path from "node:path";
+import * as readline from "node:readline/promises";
+import { ADMIN_URL, DATA_DIR, ROOT, mb } from "./lib.mjs";
+import { analyze, compareVersions } from "./tui/risks.mjs";
+import {
+  destructivePending, editedApplied, outOfOrder, pendingMigrations, recordApplied,
+} from "./tui/migrations.mjs";
+import { rehearsal } from "./tui/preflight.mjs";
+import { backupStore, buildVersion, publishVersion, restoreRepo } from "./tui/actions.mjs";
+import {
+  adminOpen, compiledVersion, gitBranch, gitDirtyList, latestVersion, measure, measureStoreCopy,
+  pluginVersion, publishedVersion, snapshotInfo, storeSize,
+} from "./tui/state.mjs";
+import { dashboard } from "./tui/dashboard.mjs";
+
+const paint = (open, close) => (s) => `\x1b[${open}m${s}\x1b[${close}m`;
+const c = {
+  bold: paint("1", "22"),
+  dim: paint("2", "22"),
+  red: paint("31", "39"),
+  green: paint("32", "39"),
+  yellow: paint("33", "39"),
+  cyan: paint("36", "39"),
+};
+
+const rl = readline.createInterface({
+  input: process.stdin,
+  output: process.stdout,
+  terminal: Boolean(process.stdin.isTTY),
+});
+const lineQueue = [];
+const waiters = [];
+rl.on("line", (line) => {
+  const waiter = waiters.shift();
+  if (waiter) waiter(line);
+  else lineQueue.push(line);
+});
+rl.on("close", () => {
+  while (waiters.length) waiters.shift()("q");
+});
+// Pregunta robusta: funciona en terminal interactiva y con entrada pipeada.
+function ask(prompt) {
+  process.stdout.write(prompt);
+  if (lineQueue.length) return Promise.resolve(lineQueue.shift());
+  return new Promise((resolve) => waiters.push(resolve));
+}
+const clear = () => process.stdout.write("\x1b[2J\x1b[3J\x1b[H");
+const pause = async (msg = "Enter para volver al menú") => ask(c.dim(`\n  ${msg}… `));
+const step = (label) => console.log(c.cyan("  ▸ ") + label + c.dim("…"));
+
+let latestCache = { at: 0, value: null };
+function latest(force = false) {
+  if (force || Date.now() - latestCache.at > 120_000) {
+    latestCache = { at: Date.now(), value: latestVersion() };
+  }
+  return latestCache.value;
+}
+
+async function readState() {
+  const published = publishedVersion();
+  const latestV = latest();
+  return {
+    published,
+    compiled: compiledVersion(),
+    latest: latestV,
+    available: latestV && published && compareVersions(latestV, published) > 0 ? latestV : null,
+    plugin: pluginVersion(),
+    snapshot: snapshotInfo(),
+    store: storeSize(),
+    branch: gitBranch(),
+    dirty: gitDirtyList(),
+    admin: await adminOpen(),
+  };
+}
+
+function header(st) {
+  const lines = [
+    c.bold("  Grounded Docs · mantenimiento del plugin"),
+    c.dim("  " + "─".repeat(60)),
+    `  Publicado    ${c.bold(st.published ?? "—")}${st.plugin ? c.dim(`  plugin ${st.plugin}`) : ""}`,
+  ];
+  if (st.available) lines.push(`  Última npm   ${c.bold(st.available)}  ${c.yellow("⬆ actualización disponible")}`);
+  else if (st.latest) lines.push(`  Última npm   ${st.latest}  ${c.green("· al día")}`);
+  else lines.push(`  Última npm   ${c.yellow("no se pudo consultar npm")}`);
+  lines.push(
+    `  Snapshot     ${
+      st.snapshot.exists
+        ? `data/${st.snapshot.hash}/documents.db ${c.dim(`(${mb(st.snapshot.size)} MB)`)}`
+        : c.red("no encontrado")
+    }`,
+  );
+  lines.push(
+    `  Base         data/store/documents.db ${c.dim(`(${mb(st.store)} MB)`)}` +
+      (st.admin ? c.yellow("  · administración abierta en :6280") : ""),
+  );
+  lines.push(
+    `  Git          ${st.branch} ${
+      st.dirty.length === 0 ? c.green("· limpio") : c.yellow(`· ${st.dirty.length} archivo(s) sin commitear`)
+    }`,
+  );
+  return lines.join("\n");
+}
+
+function menu(st) {
+  const lines = ["", `   ${c.bold("1")}  Ver estado`];
+  if (st.available) lines.push(`   ${c.bold("2")}  ${c.green(`Actualizar a ${st.available}`)}`);
+  else if (st.latest) lines.push(`   ${c.dim("2")}  ${c.dim(`Actualizar · ya estás en la última (${st.published})`)}`);
+  else lines.push(`   ${c.dim("2")}  ${c.dim("Actualizar · no se pudo consultar npm")}`);
+  lines.push(`   ${c.bold("3")}  Dashboard web`);
+  lines.push(`   ${c.bold("q")}  Salir`);
+  lines.push("");
+  return lines.join("\n");
+}
+
+async function showStatus(st) {
+  clear();
+  console.log(c.bold("  Estado del plugin\n"));
+  console.log(`  Publicado      ${st.published}  ·  plugin ${st.plugin}  ·  compilado ${st.compiled ?? "—"}`);
+  console.log(`  Última npm     ${st.latest ?? "no se pudo consultar"}`);
+  console.log(`  Snapshot       data/${st.snapshot.hash}/documents.db  (${mb(st.snapshot.size)} MB)`);
+  console.log(`  Base editable  data/store/documents.db  (${mb(st.store)} MB)`);
+  console.log(
+    `  Git            ${st.branch}  ·  ${st.dirty.length === 0 ? "limpio" : `${st.dirty.length} archivo(s) sin commitear`}`,
+  );
+  for (const f of st.dirty.slice(0, 8)) console.log("      " + f);
+
+  try {
+    const m = measureStoreCopy();
+    console.log();
+    console.log(c.bold("  Salud de la base editable"));
+    console.log(`    integrity_check    ${m.integrity === "ok" ? c.green("ok") : c.red(m.integrity)}`);
+    console.log(`    foreign_key_check  ${m.fk === 0 ? c.green("0 violaciones") : c.red(`${m.fk} violaciones`)}`);
+    console.log(
+      `    librerías ${m.counts.libraries} · versiones ${m.counts.versions} · páginas ${m.counts.pages}` +
+        ` · documentos ${m.counts.documents} · vectores ${m.counts.vectors} · embeddings ${m.counts.embeddings}`,
+    );
+    const pending = pendingMigrations(st.compiled ?? st.published, m.applied);
+    console.log(
+      `    migraciones aplicadas ${m.applied.length}` +
+        (pending.length ? c.yellow(`  ·  pendientes: ${pending.join(", ")}`) : "  ·  sin pendientes"),
+    );
+  } catch (e) {
+    console.log(c.red("  No pude medir la base: " + e.message));
+  }
+  await pause();
+}
+
+function printVerdict({ errors, risks }, { pending, before, after }) {
+  console.log();
+  console.log(`  Migraciones pendientes: ${pending.length ? pending.join(", ") : "ninguna"}`);
+  const rows = [
+    ["librerías", "libraries"],
+    ["versiones", "versions"],
+    ["páginas", "pages"],
+    ["documentos", "documents"],
+    ["vectores", "vectors"],
+    ["embeddings", "embeddings"],
+  ];
+  for (const [label, key] of rows) {
+    const b = before.counts[key];
+    const a = after.counts[key];
+    const mark = a === b ? c.dim("=") : a < b ? c.red("▼") : c.green("▲");
+    console.log(
+      `    ${label.padEnd(11)} ${String(b).padStart(5)} → ${String(a).padStart(5)}  ${mark}`,
+    );
+  }
+  console.log(
+    `    integrity_check    ${after.integrity === "ok" ? c.green("ok") : c.red(after.integrity)}`,
+  );
+  console.log(`    foreign_key_check  ${after.fk === 0 ? c.green("0") : c.red(String(after.fk))}`);
+  if (errors.length) {
+    console.log();
+    for (const e of errors) console.log(c.red("    ✖ " + e));
+  }
+  if (risks.length) {
+    console.log();
+    for (const r of risks) console.log(c.yellow("    ! " + r));
+  }
+  console.log();
+}
+
+function verifyPublished(version, expected) {
+  const errors = [];
+  let mcp = {};
+  try {
+    mcp = JSON.parse(fs.readFileSync(path.join(ROOT, "mcp.json"), "utf8"));
+  } catch {
+    errors.push("no pude leer mcp.json");
+  }
+  const args = mcp.mcpServers?.["grounded-docs"]?.args ?? [];
+  if (!args.some((a) => String(a).includes(`server/${version}/`))) {
+    errors.push(`mcp.json no apunta a server/${version}/`);
+  }
+  const hash = String(args.find((a) => String(a).includes("/data/")) ?? "").match(/data\/([0-9a-f]{12})/)?.[1];
+  const file = hash ? path.join(DATA_DIR, hash, "documents.db") : null;
+  if (!file || !fs.existsSync(file)) {
+    errors.push(`no encuentro el snapshot nuevo en data/${hash ?? "?"}`);
+    return { errors, hash: hash ?? null, size: 0 };
+  }
+  const snap = measure(file, { readonly: true });
+  if (snap.integrity !== "ok") errors.push(`snapshot: integrity_check ${snap.integrity}`);
+  if (snap.fk > 0) errors.push(`snapshot: foreign_key_check ${snap.fk}`);
+  for (const [key, label] of Object.entries({
+    libraries: "librerías",
+    versions: "versiones",
+    pages: "páginas",
+    documents: "documentos",
+    vectors: "vectores",
+    embeddings: "embeddings",
+  })) {
+    const a = expected.counts[key];
+    const s = snap.counts[key];
+    if (typeof a === "number" && typeof s === "number" && s < a) {
+      errors.push(`snapshot: las ${label} bajaron (${s} < ${a})`);
+    }
+  }
+  return { errors, hash, size: snap.size };
+}
+
+async function updateFlow(st) {
+  if (!st.available) {
+    console.log(c.green(`\n  Ya estás en la última versión (${st.published}).`));
+    return pause();
+  }
+  if (st.admin) {
+    console.log(c.red(`\n  La administración está abierta en ${ADMIN_URL}.`));
+    console.log("  Cerrala primero (opción 3 → Enter) y volvé a intentar.");
+    return pause();
+  }
+  if (st.dirty.length) {
+    console.log(c.red("\n  El repo tiene cambios sin commitear:"));
+    for (const f of st.dirty.slice(0, 10)) console.log("    " + f);
+    console.log("  La red de seguridad de la actualización es git: commiteá o descartá esos cambios primero.");
+    return pause();
+  }
+  if (!st.snapshot.exists) {
+    console.log(c.red("\n  No encuentro el snapshot actual; revisá data/ y mcp.json antes de actualizar."));
+    return pause();
+  }
+
+  console.log(`\n  Actualizar Grounded Docs ${c.bold(st.published)} → ${c.bold(st.available)}\n`);
+  console.log(c.dim("   1. respalda la base editable"));
+  console.log(c.dim("   2. compila la versión nueva en server/"));
+  console.log(c.dim("   3. aplica las migraciones sobre una COPIA de la base"));
+  console.log(c.dim("   4. verifica integridad, claves foráneas, conteos y vectores"));
+  console.log(c.dim("   5. si hay riesgos frena; si todo está limpio, pide confirmación y publica"));
+  console.log(c.dim("   Cualquier fallo deja el repo como estaba."));
+  const start = (await ask(c.dim("\n  ¿Empezar? [s/N] "))).trim().toLowerCase();
+  if (start !== "s" && start !== "si" && start !== "sí") return;
+
+  let backup = null;
+  try {
+    step("Respaldando la base");
+    backup = backupStore(st.published);
+    console.log(c.dim("    " + path.relative(ROOT, backup)));
+
+    step("Anotando el hash de las migraciones ya aplicadas");
+    const before = measureStoreCopy();
+    recordApplied(st.compiled ?? st.published, before.applied);
+
+    step(`Compilando Grounded Docs ${st.available}`);
+    buildVersion(st.available);
+
+    step("Ensayando las migraciones sobre una copia");
+    const run = rehearsal(st.available);
+    if (run.failure) {
+      console.log(c.red("\n  Las migraciones fallaron en el ensayo:\n    " + run.failure.replace(/\n/g, "\n    ")));
+      restoreRepo();
+      return pause(c.yellow("No se publicó nada. Repo restaurado"));
+    }
+
+    step("Analizando riesgos");
+    const pending = pendingMigrations(st.available, run.before.applied);
+    const verdict = analyze({
+      before: run.before,
+      after: run.after,
+      destructive: destructivePending(st.available, pending),
+      edited: editedApplied(st.available, run.before.applied),
+      outOfOrder: outOfOrder(pending, run.before.applied),
+    });
+    printVerdict(verdict, { pending, before: run.before, after: run.after });
+
+    if (verdict.errors.length) {
+      restoreRepo();
+      return pause(c.red("Hay errores: no se publicó nada. Repo restaurado"));
+    }
+    if (verdict.risks.length) {
+      const word = (await ask(c.yellow("  Hay riesgos. Escribí ENTIENDO para continuar: "))).trim().toUpperCase();
+      if (word !== "ENTIENDO") {
+        restoreRepo();
+        return pause(c.yellow("Repo restaurado. No se publicó nada"));
+      }
+    }
+
+    const confirm = (await ask(`  ¿Publicar Grounded Docs ${c.bold(st.available)} en el plugin? [s/N] `))
+      .trim()
+      .toLowerCase();
+    if (confirm !== "s" && confirm !== "si" && confirm !== "sí") {
+      restoreRepo();
+      return pause(c.yellow("Repo restaurado. No se publicó nada"));
+    }
+
+    step("Publicando");
+    publishVersion(st.available);
+
+    step("Verificando el snapshot publicado");
+    const check = verifyPublished(st.available, run.after);
+    if (check.errors.length) {
+      for (const e of check.errors) console.log(c.red("    ✖ " + e));
+      restoreRepo();
+      return pause(c.red("La verificación final falló: repo restaurado al estado anterior"));
+    }
+
+    console.log(c.green(`\n  ✔ Grounded Docs ${st.available} publicado`));
+    console.log(`    snapshot  data/${check.hash}/documents.db  (${mb(check.size)} MB)`);
+    console.log(`    plugin    ${pluginVersion()}`);
+    if (backup) console.log(c.dim(`    respaldo  ${path.relative(ROOT, backup)}`));
+    console.log(c.dim("\n    Falta tu git add, commit y push."));
+    return pause();
+  } catch (e) {
+    restoreRepo();
+    console.log(c.red("\n  " + (e.message ?? String(e)).split("\n").slice(0, 8).join("\n  ")));
+    console.log(c.yellow("  Falló la actualización: repo restaurado al estado anterior."));
+    if (backup) console.log(c.dim("  Respaldo de la base: " + path.relative(ROOT, backup)));
+    return pause();
+  }
+}
+
+async function main() {
+  while (true) {
+    const st = await readState();
+    clear();
+    console.log(header(st));
+    console.log(menu(st));
+    const opt = (await ask(c.dim("   opción › "))).trim().toLowerCase();
+    if (opt === "1") await showStatus(st);
+    else if (opt === "2") await updateFlow(st);
+    else if (opt === "3") await dashboard(ask);
+    else if (opt === "q" || opt === "0") break;
+    else if (opt !== "") {
+      console.log(c.yellow("  Opción no válida."));
+      await pause();
+    }
+  }
+  rl.close();
+}
+
+process.on("SIGINT", () => {
+  console.log("\n  Hasta luego.");
+  process.exit(0);
+});
+
+await main();

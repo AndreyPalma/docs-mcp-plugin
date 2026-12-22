@@ -69,6 +69,32 @@ Cerrá la administración con `Ctrl+C` antes de hacer commit o publicar; `publis
 ejecuta el checkpoint del WAL para que los cambios queden consolidados en
 `data/store/documents.db`.
 
+## TUI de mantenimiento
+
+```bash
+node tools/tui.mjs
+```
+
+Abre un menú de tres opciones:
+
+1. **Ver estado**: versión publicada, última en npm, snapshot activo, tamaño de la base y
+   salud (`integrity_check`, `foreign_key_check`, conteos y migraciones aplicadas).
+2. **Actualizar**: solo aparece cuando hay una versión nueva en npm. Respaldá la base,
+   compila la versión nueva, aplica las migraciones sobre una **copia** de
+   `data/store/documents.db` y verifica integridad, claves foráneas, conteos y vectores.
+   Si algo no cuadra no publica nada y deja el repo como estaba (el árbol tiene que estar
+   limpio: la red de seguridad es git). Con el ensayo limpio pide confirmación y recién
+   entonces corre `tools/publish.mjs`. Si el ensayo reporta riesgos (migración destructiva,
+   migración ya aplicada que cambió de contenido, migración nueva fuera de orden) frena y
+   exige escribir `ENTIENDO` para continuar.
+3. **Dashboard web**: levanta la administración en <http://localhost:6280>, abre la pestaña
+   y espera Enter para cerrar el proceso y volver al menú.
+
+Los respaldos quedan en `data/store/respaldo-<versión>-<fecha>/` (ignorados por git) y el
+registro de hashes de migraciones aplicadas en `data/store/.migration-hashes.json`.
+
+Pruebas de la lógica de riesgos: `node --test tools/tui`.
+
 ## Compilar / actualizar Grounded Docs
 
 ```bash
