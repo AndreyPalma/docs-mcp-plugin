@@ -5,13 +5,13 @@
       "type": "stdio",
       "command": "node",
       "args": [
-        "${PLUGIN_ROOT}/server/3.2.0/dist/server.js",
+        "${PLUGIN_ROOT}/server/3.7.1/dist/server.js",
         "mcp",
         "--protocol",
         "stdio",
         "--read-only",
         "--store-path",
-        "${PLUGIN_ROOT}/data/0fab40c847c4",
+        "${PLUGIN_ROOT}/data/d4439a50fac5",
         "--config",
         "${PLUGIN_ROOT}/data/config.yaml"
       ],
