@@ -1,0 +1,6 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "docs-mcp-plugin",
+  "version": "1.0.0",
+  "description": "Grounded Docs (docs-mcp-server): tools de consulta con la documentación publicada por el equipo."
+}

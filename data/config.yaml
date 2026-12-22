@@ -1,0 +1,14 @@
+# Configuración de Grounded Docs para todo el equipo. Se edita a mano; el
+# servidor solo la lee. Opciones: docs/setup/configuration.md en el repo de
+# arabold/docs-mcp-server.
+app:
+  telemetryEnabled: false
+scraper:
+  maxPages: 1000
+  maxDepth: 3
+  # Para indexar carpetas locales fuera de Documentos, agrégalas aquí:
+  # security:
+  #   fileAccess:
+  #     allowedRoots:
+  #       - $DOCUMENTS
+  #       - C:/manuales
