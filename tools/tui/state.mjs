@@ -4,7 +4,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
-import { ADMIN_URL, DATA_DIR, PKG, ROOT, STORE, currentVersion, npmCli, serverJs } from "../lib.mjs";
+import { ADMIN_URL, DATA_DIR, PKG, ROOT, STORE, currentVersion, npmCli } from "../lib.mjs";
+
+// node:sqlite avisa que es experimental al cargarse; el aviso no aporta nada acá.
+const emitWarning = process.emitWarning;
+process.emitWarning = () => {};
+const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite");
+process.emitWarning = emitWarning;
 import { compareVersions } from "./risks.mjs";
 
 export const STORE_DB = path.join(STORE, "documents.db");
@@ -128,22 +134,22 @@ export function copyStore(dest) {
   }
 }
 
-export function dbClass(version = compiledVersion() ?? publishedVersion()) {
-  return createRequire(serverJs(version))("better-sqlite3");
-}
-
-/** Mediciones de salud y contenido de una base SQLite. */
+/**
+ * Mediciones de salud y contenido de una base SQLite.
+ * Usa el node:sqlite incorporado: no carga el binario nativo del server, así no deja
+ * bloqueado server/<versión> cuando después hay que recompilarlo (Windows).
+ */
 export function measure(file, { readonly = false } = {}) {
-  const Database = dbClass();
   let db;
   try {
-    db = new Database(file, { readonly });
+    db = new DatabaseSync(file, { readOnly: readonly });
   } catch {
-    db = new Database(file);
+    db = new DatabaseSync(file);
   }
   const count = (sql) => {
     try {
-      return db.prepare(sql).pluck().get() ?? 0;
+      const row = db.prepare(sql).get();
+      return row ? Number(Object.values(row)[0]) : null;
     } catch {
       return null;
     }
@@ -158,19 +164,20 @@ export function measure(file, { readonly = false } = {}) {
   };
   let integrity = "no se pudo verificar";
   try {
-    integrity = String(db.pragma("integrity_check", { simple: true }) ?? "error");
+    const rows = db.prepare("PRAGMA integrity_check").all();
+    integrity = rows.length === 1 ? String(Object.values(rows[0])[0]) : JSON.stringify(rows).slice(0, 160);
   } catch (e) {
     integrity = "error: " + e.message;
   }
   let fk = 0;
   try {
-    fk = db.pragma("foreign_key_check").length;
+    fk = db.prepare("PRAGMA foreign_key_check").all().length;
   } catch {
     fk = 0;
   }
   let applied = [];
   try {
-    applied = db.prepare("select id from _schema_migrations order by id").pluck().all();
+    applied = db.prepare("select id from _schema_migrations order by id").all().map((r) => r.id);
   } catch {
     applied = [];
   }
