@@ -377,8 +377,8 @@ async function installFlow(st) {
 
   clear();
   console.log(c.bold("\n  Instalar una versión de @arabold/docs-mcp-server en limpio\n"));
-  console.log(c.dim("  * = publicada ahora   ^ = última en npm\n"));
-  printVersionGrid(versions, st.published, st.latest);
+  console.log(c.dim("  * = publicada ahora   ^ = última en npm   (últimas 16; podés escribir cualquier publicada)\n"));
+  printVersionGrid(versions.slice(-16), st.published, st.latest);
   const input = (await ask(c.dim("\n  versión (o 'q' para volver) › "))).trim();
   if (!input || input.toLowerCase() === "q") return;
   const version = pickVersion(versions, input);

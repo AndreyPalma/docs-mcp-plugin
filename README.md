@@ -89,6 +89,12 @@ Abre un menú de tres opciones:
    exige escribir `ENTIENDO` para continuar.
 3. **Dashboard web**: levanta la administración en <http://localhost:6280>, abre la pestaña
    y espera Enter para cerrar el proceso y volver al menú.
+4. **Instalar una versión (pruebas)**: lista las versiones publicadas de
+   `@arabold/docs-mcp-server`, pide una y la instala **en limpio**: respalda la base actual,
+   compila esa versión, borra `data/store/documents.db`, publica el snapshot con la base
+   nueva creada con las migraciones de esa versión. Es destructiva con la base editable:
+   exige escribir la versión para confirmar y cualquier fallo restaura el repo. Sirve para
+   bajar a una versión vieja y probar la opción 2 contra ella.
 
 Los respaldos quedan en `data/store/respaldo-<versión>-<fecha>/` (ignorados por git) y el
 registro de hashes de migraciones aplicadas en `data/store/.migration-hashes.json`.
