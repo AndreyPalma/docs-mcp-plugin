@@ -37,6 +37,43 @@ test("measure detecta una edición del mismo largo en el contenido", () => {
   }
 });
 
+test("measure detecta un cambio en la descripción de una librería (mismo largo)", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "huella-lib-"));
+  const file = path.join(dir, "documents.db");
+  try {
+    let db = new DatabaseSync(file);
+    db.exec("create table libraries(id integer, name text, display_name text); create table versions(id integer, library_id integer, name text, status text); create table pages(id integer, url text, title text); create table documents(id integer, content text, embedding blob); insert into libraries(id,name,display_name) values (1,'lib','Desc A'); insert into pages(id,url,title) values (1,'u','t'); insert into documents(id,content) values (1,'abc');");
+    db.close();
+    const a = measure(file);
+    db = new DatabaseSync(file);
+    db.exec("update libraries set display_name='Desc B' where id=1;");
+    db.close();
+    const b = measure(file);
+    assert.notEqual(a.fingerprint, b.fingerprint);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("measure detecta una edición del mismo largo en el título de una página", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "huella-pag-"));
+  const file = path.join(dir, "documents.db");
+  try {
+    let db = new DatabaseSync(file);
+    db.exec("create table pages(id integer, url text, title text); create table documents(id integer, content text, embedding blob); insert into pages(id,url,title) values (1,'u','t1'); insert into documents(id,content) values (1,'abc');");
+    db.close();
+    const a = measure(file);
+    db = new DatabaseSync(file);
+    db.exec("update pages set title='t2' where id=1;");
+    db.close();
+    const b = measure(file);
+    assert.equal(a.counts.pages, b.counts.pages);
+    assert.notEqual(a.fingerprint, b.fingerprint);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("measure sobre una base vacía informa integridad ok y conteos en cero", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "medir-"));
   const file = path.join(dir, "documents.db");

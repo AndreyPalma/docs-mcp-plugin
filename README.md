@@ -75,7 +75,7 @@ ejecuta el checkpoint del WAL para que los cambios queden consolidados en
 node tools/tui.mjs
 ```
 
-Abre un menú de cinco opciones:
+Abre un menú de cuatro opciones:
 
 1. **Ver estado**: versión publicada, última en npm, snapshot activo, tamaño de la base y
    salud (`integrity_check`, `foreign_key_check`, conteos y migraciones aplicadas).
@@ -88,9 +88,7 @@ Abre un menú de cinco opciones:
    entonces corre `tools/publish.mjs`. Si el ensayo reporta riesgos (migración destructiva,
    migración ya aplicada que cambió de contenido, migración nueva fuera de orden) frena y
    exige escribir `ENTIENDO` para continuar.
-3. **Dashboard web**: levanta la administración en <http://localhost:6280>, abre la pestaña
-   y espera Enter para cerrar el proceso y volver al menú.
-4. **Instalar versión**: lista las versiones publicadas de `@arabold/docs-mcp-server`,
+3. **Instalar versión**: lista las versiones publicadas de `@arabold/docs-mcp-server`,
    pide una y la instala **en limpio**: respalda la base actual (si existe), compila esa
    versión, borra `data/store/documents.db`, publica el snapshot con la base nueva creada
    con las migraciones de esa versión. Sirve tanto para la **primera instalación** (cuando
@@ -98,11 +96,12 @@ Abre un menú de cinco opciones:
    deshabilitada) como para bajar a una versión vieja y probar la opción 2 contra ella.
    Es destructiva con la base editable: exige escribir la versión para confirmar y
    cualquier fallo vuelve atrás el servidor, la base y los manifiestos.
-
-5. **Actualizar documentación (indexar y publicar)**: abre la administración para agregar o
-   actualizar documentación y, al cerrarla, publica el snapshot nuevo para el MCP (no
-   recompila si la versión ya está compilada), lo verifica y avisa si la base no cambió.
-   Es el camino para que los compañeros vean la documentación nueva.
+4. **Actualizar documentación (indexar y publicar)**: levanta la administración en
+   <http://localhost:6280> para agregar o actualizar documentación y, al cerrarla (Enter),
+   compara la base editable contra el snapshot publicado y, si difieren, pide confirmación,
+   publica el snapshot nuevo para el MCP (no recompila si la versión ya está compilada) y lo
+   verifica. Es la única puerta a la administración y el camino para que los compañeros vean
+   la documentación nueva.
 
 Los respaldos quedan en `data/store/respaldo-<versión>-<fecha>/` y el registro de hashes de
 migraciones aplicadas en `data/store/.migration-hashes.json`.

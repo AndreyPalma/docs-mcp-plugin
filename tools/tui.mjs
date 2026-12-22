@@ -108,11 +108,10 @@ function menu(st) {
   else if (!st.published) lines.push(`   ${c.dim("2")}  ${c.dim("Actualizar · no hay nada instalado (usá 4)")}`);
   else if (st.latest) lines.push(`   ${c.dim("2")}  ${c.dim(`Actualizar · ya estás en la última (${st.published})`)}`);
   else lines.push(`   ${c.dim("2")}  ${c.dim("Actualizar · no se pudo consultar npm")}`);
-  lines.push(`   ${c.bold("3")}  Dashboard web`);
   lines.push(
-    `   ${c.bold("4")}  ${st.published ? "Instalar versión" : c.green("Instalar versión (primera instalación)")}`,
+    `   ${c.bold("3")}  ${st.published ? "Instalar versión" : c.green("Instalar versión (primera instalación)")}`,
   );
-  lines.push(`   ${c.bold("5")}  Actualizar documentación (indexar y publicar)`);
+  lines.push(`   ${c.bold("4")}  Actualizar documentación (indexar y publicar)`);
   lines.push(`   ${c.bold("q")}  Salir`);
   lines.push("");
   return lines.join("\n");
@@ -299,7 +298,7 @@ function rollback(message) {
 async function updateFlow(st) {
   if (!st.published) {
     console.log(c.yellow("\n  No hay ninguna versión instalada todavía."));
-    console.log("  Usá la opción 4 para instalar la primera versión.");
+    console.log("  Usá la opción 3 para instalar la primera versión.");
     return pause();
   }
   if (!st.available) {
@@ -308,7 +307,7 @@ async function updateFlow(st) {
   }
   if (st.admin) {
     console.log(c.red(`\n  La administración está abierta en ${ADMIN_URL}.`));
-    console.log("  Cerrala primero (opción 3 → Enter) y volvé a intentar.");
+    console.log("  Cerrá la administración y volvé a intentar.");
     return pause();
   }
   if (!st.snapshot.exists) {
@@ -443,7 +442,7 @@ function verifyInstalled(version) {
 async function installFlow(st) {
   if (st.admin) {
     console.log(c.red(`\n  La administración está abierta en ${ADMIN_URL}.`));
-    console.log("  Cerrala primero (opción 3 → Enter) y volvé a intentar.");
+    console.log("  Cerrá la administración y volvé a intentar.");
     return pause();
   }
   const versions = availableVersions();
@@ -537,16 +536,15 @@ async function installFlow(st) {
 
 async function docsFlow(st) {
   if (!st.published || !st.compiled) {
-    console.log(c.yellow("\n  No hay ninguna versión instalada. Usá la opción 4 primero."));
+    console.log(c.yellow("\n  No hay ninguna versión instalada. Usá la opción 3 primero."));
     return pause();
   }
   if (st.admin) {
     console.log(c.red(`\n  La administración está abierta en ${ADMIN_URL}.`));
-    console.log("  Cerrala primero (opción 3 → Enter) y volvé a intentar.");
+    console.log("  Cerrá la administración y volvé a intentar.");
     return pause();
   }
-  const before = measureStoreCopy();
-  if (!before) {
+  if (!measureStoreCopy()) {
     console.log(c.red("\n  No hay base editable en data/store."));
     return pause();
   }
@@ -562,18 +560,23 @@ async function docsFlow(st) {
     console.log(c.red("\n  La base editable desapareció; no hay nada para publicar."));
     return pause();
   }
+  // Se compara la base editable contra el snapshot publicado: así entra cualquier cambio,
+  // incluso uno que ya estaba en la base antes de abrir la administración.
+  const published = st.snapshot.exists ? measure(st.snapshot.file, { readonly: true }) : null;
   const changed =
-    after.fingerprint !== before.fingerprint ||
-    after.counts.libraries !== before.counts.libraries ||
-    after.counts.pages !== before.counts.pages ||
-    after.counts.documents !== before.counts.documents;
+    !published ||
+    after.fingerprint !== published.fingerprint ||
+    after.counts.libraries !== published.counts.libraries ||
+    after.counts.pages !== published.counts.pages ||
+    after.counts.documents !== published.counts.documents;
   if (!changed) {
-    console.log(c.dim("\n  La base no cambió: no hay nada para publicar."));
+    console.log(c.dim("\n  La base editable es igual al snapshot publicado: no hay nada para publicar."));
     return pause();
   }
+  const from = published?.counts ?? { libraries: 0, pages: 0, documents: 0 };
   console.log(
-    `\n  Base actualizada: librerías ${before.counts.libraries} → ${after.counts.libraries}, ` +
-      `páginas ${before.counts.pages} → ${after.counts.pages}, documentos ${before.counts.documents} → ${after.counts.documents}.`,
+    `\n  Cambios para publicar: librerías ${from.libraries} → ${after.counts.libraries}, ` +
+      `páginas ${from.pages} → ${after.counts.pages}, documentos ${from.documents} → ${after.counts.documents}.`,
   );
   if (!after.counts.documents) {
     console.log(c.red("  La base quedó vacía: no se publica un snapshot vacío."));
@@ -629,9 +632,8 @@ async function main() {
     const opt = (await ask(c.dim("   opción › "))).trim().toLowerCase();
     if (opt === "1") await showStatus(st);
     else if (opt === "2") await updateFlow(st);
-    else if (opt === "3") await dashboard(ask);
-    else if (opt === "4") await installFlow(st);
-    else if (opt === "5") await docsFlow(st);
+    else if (opt === "3") await installFlow(st);
+    else if (opt === "4") await docsFlow(st);
     else if (opt === "q" || opt === "0") break;
     else if (opt !== "") {
       console.log(c.yellow("  Opción no válida."));

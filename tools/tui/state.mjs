@@ -164,13 +164,36 @@ export function measure(file, { readonly = false } = {}) {
     applied = [];
   }
   // Huella del contenido real: detecta cualquier edición, incluso del mismo largo.
+  // Incluye librerías (nombre y descripción), versiones, páginas y documentos.
   let fingerprint = "";
   try {
-    const docs = db.prepare("select id, content from documents order by id").all();
-    const pgs = db.prepare("select url, title from pages order by id").all();
     const hash = crypto.createHash("sha1");
-    for (const r of docs) hash.update(`${r.id}:`).update(r.content ?? "");
-    for (const p of pgs) hash.update(`${p.url}|${p.title ?? ""}`);
+    try {
+      for (const l of db.prepare("select id, name, display_name from libraries order by id").all()) {
+        hash.update(`L${l.id}|${l.name ?? ""}|${l.display_name ?? ""}|`);
+      }
+    } catch {
+      try {
+        for (const l of db.prepare("select id, name from libraries order by id").all()) {
+          hash.update(`L${l.id}|${l.name ?? ""}|`);
+        }
+      } catch {}
+    }
+    try {
+      for (const v of db.prepare("select id, library_id, name, status from versions order by id").all()) {
+        hash.update(`V${v.id}|${v.library_id}|${v.name ?? ""}|${v.status ?? ""}|`);
+      }
+    } catch {}
+    try {
+      for (const p of db.prepare("select id, url, title from pages order by id").all()) {
+        hash.update(`P${p.id}|${p.url ?? ""}|${p.title ?? ""}|`);
+      }
+    } catch {}
+    try {
+      for (const r of db.prepare("select id, content from documents order by id").all()) {
+        hash.update(`D${r.id}|`).update(r.content ?? "");
+      }
+    } catch {}
     fingerprint = hash.digest("hex");
   } catch {
     fingerprint = "";
