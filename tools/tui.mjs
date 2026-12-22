@@ -11,8 +11,8 @@ import {
 } from "./tui/migrations.mjs";
 import { rehearsal, runServer } from "./tui/preflight.mjs";
 import {
-  backupStore, buildVersion, dropServerStash, publishVersion, readManifests, resetStore,
-  restoreManifests, restoreServer, restoreStoreFrom, stashServer,
+  backupStore, buildVersion, dropServerStash, listSnapshots, publishVersion, readManifests,
+  removeNewSnapshots, resetStore, restoreManifests, restoreServer, restoreStoreFrom, stashServer,
 } from "./tui/actions.mjs";
 import {
   adminOpen, availableVersions, compiledVersion, latestVersion, measure, measureStoreCopy, pluginVersion,
@@ -236,12 +236,14 @@ function beginMutation(backup, { stash = true } = {}) {
     stash: stash && compiled ? stashServer(compiled) : null,
     version: compiled,
     backup,
+    snapshots: listSnapshots(),
   };
 }
 
 function endMutation() {
   if (!inFlight) return;
-  dropServerStash(inFlight.stash);
+  const dropped = dropServerStash(inFlight.stash);
+  if (!dropped) console.log(c.yellow(`  Aviso: no pude borrar ${inFlight.stash}; borralo a mano.`));
   inFlight = null;
 }
 
@@ -279,6 +281,12 @@ function rollback(message) {
     if (!r.ok) problems.push(...r.problems.map((p) => `manifiestos: ${p}`));
   } catch (e) {
     problems.push(`manifiestos: ${(e.message ?? String(e)).split("\n")[0]}`);
+  }
+  try {
+    const r = removeNewSnapshots(ctx.snapshots ?? []);
+    if (!r.ok) problems.push(...r.problems.map((p) => `${p}`));
+  } catch (e) {
+    problems.push(`snapshots: ${(e.message ?? String(e)).split("\n")[0]}`);
   }
   if (problems.length === 0) {
     const base = ctx.backup ? "base restaurada del respaldo" : "se borró la base creada por el intento";

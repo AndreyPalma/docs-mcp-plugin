@@ -5,8 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import {
-  clearSidecar, dropServerStash, readManifests, resetStore, restoreManifests, restoreServer,
-  restoreStoreFrom, stashServer,
+  clearSidecar, dropServerStash, readManifests, removeNewSnapshots, resetStore, restoreManifests,
+  restoreServer, restoreStoreFrom, stashServer,
 } from "./actions.mjs";
 
 test("resetStore borra documents.db* y el sidecar, y conserva installation.id", () => {
@@ -55,9 +55,41 @@ test("restoreManifests informa el problema cuando no puede escribir", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "manifiestos2-"));
   try {
     fs.mkdirSync(path.join(dir, "mcp.json"));
-    const r = restoreManifests({ "mcp.json": "{}" }, dir);
+    const r = restoreManifests({ "mcp.json": { ok: true, content: "{}" } }, dir);
     assert.equal(r.ok, false);
     assert.equal(r.problems.length, 1);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("readManifests distingue ausencia de error de lectura y restoreManifests no toca lo ilegible", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "manifiestos3-"));
+  try {
+    fs.mkdirSync(path.join(dir, "mcp.json")); // existe pero es un directorio: no se puede leer
+    const saved = readManifests(dir);
+    assert.equal(saved["mcp.json"].ok, false);
+    assert.equal(saved["mcp.json"].missing, false);
+    assert.equal(saved["plugin.json"].missing, true);
+    fs.writeFileSync(path.join(dir, "plugin.json"), "x");
+    const r = restoreManifests(saved, dir);
+    assert.equal(r.ok, true);
+    assert.equal(fs.existsSync(path.join(dir, "plugin.json")), false);
+    assert.equal(fs.existsSync(path.join(dir, "mcp.json")), true);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("removeNewSnapshots borra solo los snapshots que no estaban antes", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "snapshots-"));
+  try {
+    fs.mkdirSync(path.join(dir, "aaaaaaaaaaaa"));
+    fs.mkdirSync(path.join(dir, "bbbbbbbbbbbb"));
+    fs.mkdirSync(path.join(dir, "config.yaml"));
+    const r = removeNewSnapshots(["aaaaaaaaaaaa"], dir);
+    assert.equal(r.ok, true);
+    assert.deepEqual(fs.readdirSync(dir).sort(), ["aaaaaaaaaaaa", "config.yaml"]);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

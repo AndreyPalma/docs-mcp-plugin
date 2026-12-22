@@ -163,15 +163,15 @@ export function measure(file, { readonly = false } = {}) {
   } catch {
     applied = [];
   }
-  // Huella barata del contenido: detecta ediciones que no cambian los conteos.
+  // Huella del contenido real: detecta cualquier edición, incluso del mismo largo.
   let fingerprint = "";
   try {
-    const docs = db.prepare("select id, length(content) as n from documents order by id").all();
+    const docs = db.prepare("select id, content from documents order by id").all();
     const pgs = db.prepare("select url, title from pages order by id").all();
-    fingerprint = crypto
-      .createHash("sha1")
-      .update(docs.map((r) => `${r.id}:${r.n}`).join(";") + "|" + pgs.map((p) => `${p.url}|${p.title}`).join(";"))
-      .digest("hex");
+    const hash = crypto.createHash("sha1");
+    for (const r of docs) hash.update(`${r.id}:`).update(r.content ?? "");
+    for (const p of pgs) hash.update(`${p.url}|${p.title ?? ""}`);
+    fingerprint = hash.digest("hex");
   } catch {
     fingerprint = "";
   }

@@ -48,24 +48,50 @@ export function readManifests(root = ROOT) {
   const saved = {};
   for (const name of ["mcp.json", "plugin.json"]) {
     try {
-      saved[name] = fs.readFileSync(path.join(root, name), "utf8");
-    } catch {
-      saved[name] = null;
+      saved[name] = { ok: true, content: fs.readFileSync(path.join(root, name), "utf8") };
+    } catch (e) {
+      saved[name] = { ok: false, missing: e?.code === "ENOENT" };
     }
   }
   return saved;
 }
 
-/** Vuelve mcp.json y plugin.json al contenido guardado. Devuelve qué pudo y qué no. */
+/**
+ * Vuelve mcp.json y plugin.json al contenido guardado. Devuelve qué pudo y qué no.
+ * Solo borra un manifiesto si consta que no existía; si no se pudo leer, no lo toca.
+ */
 export function restoreManifests(saved, root = ROOT) {
   const problems = [];
-  for (const [name, content] of Object.entries(saved ?? {})) {
+  for (const [name, entry] of Object.entries(saved ?? {})) {
     try {
       const file = path.join(root, name);
-      if (content === null) fs.rmSync(file, { force: true });
-      else fs.writeFileSync(file, content);
+      if (entry?.ok) fs.writeFileSync(file, entry.content);
+      else if (entry?.missing) fs.rmSync(file, { force: true });
     } catch (e) {
       problems.push(`${name}: ${(e.message ?? String(e)).split("\n")[0]}`);
+    }
+  }
+  return { ok: problems.length === 0, problems };
+}
+
+/** Nombres de los snapshots data/<hash> presentes. */
+export function listSnapshots(dir = path.join(ROOT, "data")) {
+  try {
+    return fs.readdirSync(dir).filter((n) => /^[0-9a-f]{12}$/.test(n));
+  } catch {
+    return [];
+  }
+}
+
+/** Borra los snapshots que no estaban antes del intento. */
+export function removeNewSnapshots(before, dir = path.join(ROOT, "data")) {
+  const problems = [];
+  for (const name of listSnapshots(dir)) {
+    if (before.includes(name)) continue;
+    try {
+      fs.rmSync(path.join(dir, name), { recursive: true, force: true });
+    } catch (e) {
+      problems.push(`snapshot ${name}: ${(e.message ?? String(e)).split("\n")[0]}`);
     }
   }
   return { ok: problems.length === 0, problems };
@@ -123,10 +149,11 @@ export function restoreServer(stash, version, root = ROOT) {
 
 /** Borra el server apartado cuando la publicación salió bien. */
 export function dropServerStash(stash) {
-  if (!stash) return;
+  if (!stash) return true;
   try {
     fs.rmSync(stash, { recursive: true, force: true });
+    return true;
   } catch {
-    // si quedó tomado, se puede borrar a mano después
+    return false; // si quedó tomado, se puede borrar a mano después
   }
 }
