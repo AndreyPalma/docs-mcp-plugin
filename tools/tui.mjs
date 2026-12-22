@@ -81,7 +81,7 @@ function header(st) {
   const lines = [
     c.bold("  Grounded Docs · mantenimiento del plugin"),
     c.dim("  " + "─".repeat(60)),
-    `  Publicado    ${c.bold(st.published ?? "—")}${st.plugin ? c.dim(`  plugin ${st.plugin}`) : ""}${st.compiled ? c.dim(`  compilado ${st.compiled}`) : ""}`,
+    `  Publicado    ${st.published ? c.bold(st.published) : c.yellow("sin instalar")}${st.plugin ? c.dim(`  plugin ${st.plugin}`) : ""}${st.compiled ? c.dim(`  compilado ${st.compiled}`) : ""}`,
   ];
   if (st.available) lines.push(`  Última npm   ${c.bold(st.available)}  ${c.yellow("⬆ actualización disponible")}`);
   else if (st.latest) lines.push(`  Última npm   ${st.latest}  ${c.green("· al día")}`);
@@ -90,12 +90,13 @@ function header(st) {
     `  Snapshot     ${
       st.snapshot.exists
         ? `data/${st.snapshot.hash}/documents.db ${c.dim(`(${mb(st.snapshot.size)} MB)`)}`
-        : c.red("no encontrado")
+        : c.dim(st.published ? "no encontrado" : "—")
     }`,
   );
   lines.push(
-    `  Base         data/store/documents.db ${c.dim(`(${mb(st.store)} MB)`)}` +
-      (st.admin ? c.yellow("  · administración abierta en :6280") : ""),
+    `  Base         ${
+      st.store ? `data/store/documents.db ${c.dim(`(${mb(st.store)} MB)`)}` : c.dim("sin base editable")
+    }` + (st.admin ? c.yellow("  · administración abierta en :6280") : ""),
   );
   lines.push(
     `  Git          ${st.branch} ${
@@ -108,10 +109,13 @@ function header(st) {
 function menu(st) {
   const lines = ["", `   ${c.bold("1")}  Ver estado`];
   if (st.available) lines.push(`   ${c.bold("2")}  ${c.green(`Actualizar a ${st.available}`)}`);
+  else if (!st.published) lines.push(`   ${c.dim("2")}  ${c.dim("Actualizar · no hay nada instalado (usá 4)")}`);
   else if (st.latest) lines.push(`   ${c.dim("2")}  ${c.dim(`Actualizar · ya estás en la última (${st.published})`)}`);
   else lines.push(`   ${c.dim("2")}  ${c.dim("Actualizar · no se pudo consultar npm")}`);
   lines.push(`   ${c.bold("3")}  Dashboard web`);
-  lines.push(`   ${c.bold("4")}  Instalar una versión (pruebas)`);
+  lines.push(
+    `   ${c.bold("4")}  ${st.published ? "Instalar versión" : c.green("Instalar versión (primera instalación)")}`,
+  );
   lines.push(`   ${c.bold("q")}  Salir`);
   lines.push("");
   return lines.join("\n");
@@ -120,10 +124,12 @@ function menu(st) {
 async function showStatus(st) {
   clear();
   console.log(c.bold("  Estado del plugin\n"));
-  console.log(`  Publicado      ${st.published}  ·  plugin ${st.plugin}  ·  compilado ${st.compiled ?? "—"}`);
+  console.log(
+    `  Publicado      ${st.published ?? "sin instalar"}  ·  plugin ${st.plugin}  ·  compilado ${st.compiled ?? "—"}`,
+  );
   console.log(`  Última npm     ${st.latest ?? "no se pudo consultar"}`);
-  console.log(`  Snapshot       data/${st.snapshot.hash}/documents.db  (${mb(st.snapshot.size)} MB)`);
-  console.log(`  Base editable  data/store/documents.db  (${mb(st.store)} MB)`);
+  console.log(`  Snapshot       ${st.snapshot.exists ? `data/${st.snapshot.hash}/documents.db  (${mb(st.snapshot.size)} MB)` : "—"}`);
+  console.log(`  Base editable  ${st.store ? `data/store/documents.db  (${mb(st.store)} MB)` : "sin base"}`);
   console.log(
     `  Git            ${st.branch}  ·  ${st.dirty.length === 0 ? "limpio" : `${st.dirty.length} archivo(s) sin commitear`}`,
   );
@@ -131,6 +137,11 @@ async function showStatus(st) {
 
   try {
     const m = measureStoreCopy();
+    if (!m) {
+      console.log(c.dim("\n  Sin base editable todavía (data/store/documents.db)."));
+      await pause();
+      return;
+    }
     console.log();
     console.log(c.bold("  Salud de la base editable"));
     console.log(`    integrity_check    ${m.integrity === "ok" ? c.green("ok") : c.red(m.integrity)}`);
@@ -223,6 +234,11 @@ function verifyPublished(version, expected) {
 }
 
 async function updateFlow(st) {
+  if (!st.published) {
+    console.log(c.yellow("\n  No hay ninguna versión instalada todavía."));
+    console.log("  Usá la opción 4 para instalar la primera versión.");
+    return pause();
+  }
   if (!st.available) {
     console.log(c.green(`\n  Ya estás en la última versión (${st.published}).`));
     return pause();
@@ -240,6 +256,10 @@ async function updateFlow(st) {
   }
   if (!st.snapshot.exists) {
     console.log(c.red("\n  No encuentro el snapshot actual; revisá data/ y mcp.json antes de actualizar."));
+    return pause();
+  }
+  if (!st.store) {
+    console.log(c.red("\n  No hay base editable en data/store: no puedo ensayar las migraciones."));
     return pause();
   }
 
@@ -346,11 +366,15 @@ function verifyInstalled(version) {
   let applied = 0;
   try {
     const m = measureStoreCopy();
-    applied = m.applied.length;
-    const expected = listMigrations(version).length;
-    if (applied !== expected) errors.push(`la base tiene ${applied} migraciones aplicadas y ${version} trae ${expected}`);
-    if (m.integrity !== "ok") errors.push(`base: integrity_check ${m.integrity}`);
-    if (m.fk > 0) errors.push(`base: foreign_key_check ${m.fk}`);
+    if (!m) {
+      errors.push("no hay base editable en data/store después de publicar");
+    } else {
+      applied = m.applied.length;
+      const expected = listMigrations(version).length;
+      if (applied !== expected) errors.push(`la base tiene ${applied} migraciones aplicadas y ${version} trae ${expected}`);
+      if (m.integrity !== "ok") errors.push(`base: integrity_check ${m.integrity}`);
+      if (m.fk > 0) errors.push(`base: foreign_key_check ${m.fk}`);
+    }
   } catch (e) {
     errors.push("no pude medir la base: " + e.message);
   }
@@ -388,10 +412,22 @@ async function installFlow(st) {
   }
 
   console.log(`\n  Instalar Grounded Docs ${c.bold(version)} ${c.red("EN LIMPIO")} — destructivo con la base\n`);
-  console.log(c.dim(`   · compila ${version} en server/ (reemplaza ${st.compiled ?? "la versión actual"})`));
-  console.log(c.dim(`   · borra data/store/documents.db y crea una base NUEVA vacía con las migraciones de ${version}`));
+  console.log(c.dim(`   · compila ${version} en server/ (reemplaza ${st.compiled ?? "lo que haya"})`));
+  console.log(
+    c.dim(
+      st.store
+        ? `   · borra data/store/documents.db y crea una base NUEVA vacía con las migraciones de ${version}`
+        : `   · crea data/store/documents.db (base NUEVA vacía) con las migraciones de ${version}`,
+    ),
+  );
   console.log(c.dim(`   · publica el snapshot y repunta mcp.json a ${version}`));
-  console.log(c.dim("   Antes respalda la base actual en data/store/respaldo-… y todo sigue en git."));
+  console.log(
+    c.dim(
+      st.store
+        ? "   Antes respalda la base actual en data/store/respaldo-… y todo sigue en git."
+        : "   No hay base editable todavía: no hay datos que perder.",
+    ),
+  );
   const confirm = (await ask(`\n  Escribí ${c.bold(version)} para confirmar (otra cosa cancela): `)).trim();
   if (confirm !== version) {
     console.log(c.yellow("\n  No coincide: no se hizo nada."));
@@ -400,9 +436,11 @@ async function installFlow(st) {
 
   let backup = null;
   try {
-    step("Respaldando la base actual");
-    backup = backupStore(st.published ?? "actual");
-    console.log(c.dim("    " + path.relative(ROOT, backup)));
+    if (st.store) {
+      step("Respaldando la base actual");
+      backup = backupStore(st.published ?? "actual");
+      console.log(c.dim("    " + path.relative(ROOT, backup)));
+    }
 
     step(`Compilando Grounded Docs ${version}`);
     buildVersion(version);
@@ -431,17 +469,17 @@ async function installFlow(st) {
     if (backup) console.log(c.dim(`    respaldo   ${path.relative(ROOT, backup)}`));
     if (st.latest && version !== st.latest) {
       console.log(c.dim(`\n    Volvé al menú: la opción 2 va a ofrecer actualizar a ${st.latest}.`));
-      const commit = (await ask(c.dim("    Para poder actualizar hace falta el árbol limpio. ¿Commitear este estado? [s/N] ")))
-        .trim()
-        .toLowerCase();
-      if (commit === "s" || commit === "si" || commit === "sí") {
-        try {
-          git(["add", "-A"]);
-          git(["commit", "-m", `chore(tui): estado ${version} instalado en limpio para probar la actualización`]);
-          console.log(c.green("    Estado commiteado."));
-        } catch (err) {
-          console.log(c.yellow("    No pude commitear: " + (err.message ?? err).split("\n")[0]));
-        }
+    }
+    const commit = (await ask(c.dim("\n    ¿Commitear este estado para dejar el árbol limpio? [s/N] ")))
+      .trim()
+      .toLowerCase();
+    if (commit === "s" || commit === "si" || commit === "sí") {
+      try {
+        git(["add", "-A"]);
+        git(["commit", "-m", `chore(tui): Grounded Docs ${version} instalado en limpio`]);
+        console.log(c.green("    Estado commiteado."));
+      } catch (err) {
+        console.log(c.yellow("    No pude commitear: " + (err.message ?? err).split("\n")[0]));
       }
     }
     return pause();

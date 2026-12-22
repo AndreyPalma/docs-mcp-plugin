@@ -97,6 +97,16 @@ test("pickVersion acepta versiones exactas, con v y 'latest'", () => {
   assert.equal(pickVersion(versions, ""), null);
 });
 
+test("pickVersion rechaza parciales, betas no publicadas y listas vacías", () => {
+  const versions = ["2.9.0", "3.2.0", "3.7.1"];
+  assert.equal(pickVersion(versions, "LATEST"), "3.7.1");
+  assert.equal(pickVersion(versions, "última"), "3.7.1");
+  assert.equal(pickVersion(versions, "3.2"), null);
+  assert.equal(pickVersion(versions, "3.7.1-beta.1"), null);
+  assert.equal(pickVersion(versions, null), null);
+  assert.equal(pickVersion([], "latest"), null);
+});
+
 test("analyze limpio no reporta nada", () => {
   const { errors, risks } = analyze({ before: ok(counts), after: ok(counts), pending: [], destructive: {}, edited: [], outOfOrder: [] });
   assert.deepEqual([errors, risks], [[], []]);

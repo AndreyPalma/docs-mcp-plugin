@@ -79,7 +79,8 @@ Abre un menú de tres opciones:
 
 1. **Ver estado**: versión publicada, última en npm, snapshot activo, tamaño de la base y
    salud (`integrity_check`, `foreign_key_check`, conteos y migraciones aplicadas).
-2. **Actualizar**: solo aparece cuando hay una versión nueva en npm. Respaldá la base,
+2. **Actualizar**: solo aparece cuando ya hay una versión instalada y hay una más nueva en
+   npm. Respaldá la base,
    compila la versión nueva, aplica las migraciones sobre una **copia** de
    `data/store/documents.db` y verifica integridad, claves foráneas, conteos y vectores.
    Si algo no cuadra no publica nada y deja el repo como estaba (el árbol tiene que estar
@@ -89,12 +90,14 @@ Abre un menú de tres opciones:
    exige escribir `ENTIENDO` para continuar.
 3. **Dashboard web**: levanta la administración en <http://localhost:6280>, abre la pestaña
    y espera Enter para cerrar el proceso y volver al menú.
-4. **Instalar una versión (pruebas)**: lista las versiones publicadas de
-   `@arabold/docs-mcp-server`, pide una y la instala **en limpio**: respalda la base actual,
-   compila esa versión, borra `data/store/documents.db`, publica el snapshot con la base
-   nueva creada con las migraciones de esa versión. Es destructiva con la base editable:
-   exige escribir la versión para confirmar y cualquier fallo restaura el repo. Sirve para
-   bajar a una versión vieja y probar la opción 2 contra ella.
+4. **Instalar versión**: lista las versiones publicadas de `@arabold/docs-mcp-server`,
+   pide una y la instala **en limpio**: respalda la base actual (si existe), compila esa
+   versión, borra `data/store/documents.db`, publica el snapshot con la base nueva creada
+   con las migraciones de esa versión. Sirve tanto para la **primera instalación** (cuando
+   el plugin no tiene nada publicado: el menú muestra `sin instalar` y la opción 2 queda
+   deshabilitada) como para bajar a una versión vieja y probar la opción 2 contra ella.
+   Es destructiva con la base editable: exige escribir la versión para confirmar,
+   cualquier fallo restaura el repo y al terminar ofrece commitear el estado.
 
 Los respaldos quedan en `data/store/respaldo-<versión>-<fecha>/` (ignorados por git) y el
 registro de hashes de migraciones aplicadas en `data/store/.migration-hashes.json`.

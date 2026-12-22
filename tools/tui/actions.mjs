@@ -30,15 +30,20 @@ export function backupStore(version) {
 }
 
 /** Borra la base editable y el sidecar de hashes: la próxima apertura la crea desde cero. */
-export function resetStore() {
-  for (const name of fs.readdirSync(STORE)) {
+export function resetStore(dir = STORE) {
+  fs.mkdirSync(dir, { recursive: true });
+  for (const name of fs.readdirSync(dir)) {
     if (name.startsWith("documents.db") || name === ".migration-hashes.json") {
-      fs.rmSync(path.join(STORE, name), { force: true });
+      fs.rmSync(path.join(dir, name), { force: true });
     }
   }
 }
 
-/** Devuelve el repo (servidor, datos y manifiestos) al estado del último commit. */
+/**
+ * Devuelve el repo (servidor, datos y manifiestos) al estado del último commit.
+ * El sidecar de hashes está gitignoreado y describe la base que se está descartando:
+ * se borra para que no quede un hash viejo que después simule una migración editada.
+ */
 export function restoreRepo() {
   try {
     git(["checkout", "--", "server", "data", "mcp.json", "plugin.json"]);
@@ -46,4 +51,5 @@ export function restoreRepo() {
   try {
     git(["clean", "-fd", "server", "data"]);
   } catch {}
+  fs.rmSync(path.join(STORE, ".migration-hashes.json"), { force: true });
 }

@@ -127,6 +127,7 @@ export function storeSize() {
 /** Copia documents.db (+ -wal y -shm, y installation.id) a un directorio. */
 export function copyStore(dest) {
   fs.mkdirSync(dest, { recursive: true });
+  if (!fs.existsSync(STORE)) return;
   for (const name of fs.readdirSync(STORE)) {
     if (name.startsWith("documents.db") || name === "installation.id") {
       fs.copyFileSync(path.join(STORE, name), path.join(dest, name));
@@ -185,8 +186,9 @@ export function measure(file, { readonly = false } = {}) {
   return { counts, integrity, fk, applied, size: fs.statSync(file).size };
 }
 
-/** Mide la base editable sin tocar el original: trabaja sobre una copia. */
+/** Mide la base editable sin tocar el original: trabaja sobre una copia. null si no hay base. */
 export function measureStoreCopy() {
+  if (!fs.existsSync(STORE_DB)) return null;
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "gdocs-estado-"));
   try {
     copyStore(tmp);
