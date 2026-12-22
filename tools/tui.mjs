@@ -12,7 +12,7 @@ import {
 import { rehearsal, runServer } from "./tui/preflight.mjs";
 import { backupStore, buildVersion, publishVersion, resetStore, restoreRepo } from "./tui/actions.mjs";
 import {
-  adminOpen, availableVersions, compiledVersion, gitBranch, gitDirtyList, latestVersion, measure,
+  adminOpen, availableVersions, compiledVersion, git, gitBranch, gitDirtyList, latestVersion, measure,
   measureStoreCopy, pluginVersion, publishedVersion, snapshotInfo, storeSize,
 } from "./tui/state.mjs";
 import { dashboard } from "./tui/dashboard.mjs";
@@ -431,6 +431,18 @@ async function installFlow(st) {
     if (backup) console.log(c.dim(`    respaldo   ${path.relative(ROOT, backup)}`));
     if (st.latest && version !== st.latest) {
       console.log(c.dim(`\n    Volvé al menú: la opción 2 va a ofrecer actualizar a ${st.latest}.`));
+      const commit = (await ask(c.dim("    Para poder actualizar hace falta el árbol limpio. ¿Commitear este estado? [s/N] ")))
+        .trim()
+        .toLowerCase();
+      if (commit === "s" || commit === "si" || commit === "sí") {
+        try {
+          git(["add", "-A"]);
+          git(["commit", "-m", `chore(tui): estado ${version} instalado en limpio para probar la actualización`]);
+          console.log(c.green("    Estado commiteado."));
+        } catch (err) {
+          console.log(c.yellow("    No pude commitear: " + (err.message ?? err).split("\n")[0]));
+        }
+      }
     }
     return pause();
   } catch (e) {
