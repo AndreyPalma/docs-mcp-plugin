@@ -1,9 +1,8 @@
-// Operaciones de mantenimiento: compilar, publicar, respaldar y restaurar el repo.
+// Operaciones de mantenimiento: compilar, publicar, respaldar y volver atrás.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { ROOT, STORE } from "../lib.mjs";
-import { git } from "./state.mjs";
 
 /** Ejecuta un script de tools/ mostrando su salida tal cual. */
 export function runNode(script, args = []) {
@@ -44,17 +43,86 @@ export function clearSidecar(dir = STORE) {
   fs.rmSync(path.join(dir, ".migration-hashes.json"), { force: true });
 }
 
-/**
- * Devuelve el repo (servidor, datos y manifiestos) al estado del último commit.
- * El sidecar de hashes está gitignoreado y describe la base que se está descartando:
- * se borra para que no quede un hash viejo que después simule una migración editada.
- */
-export function restoreRepo() {
+/** Lee mcp.json y plugin.json para poder volver atrás si algo falla a mitad de camino. */
+export function readManifests(root = ROOT) {
+  const saved = {};
+  for (const name of ["mcp.json", "plugin.json"]) {
+    try {
+      saved[name] = fs.readFileSync(path.join(root, name), "utf8");
+    } catch {
+      saved[name] = null;
+    }
+  }
+  return saved;
+}
+
+/** Vuelve mcp.json y plugin.json al contenido guardado. Devuelve qué pudo y qué no. */
+export function restoreManifests(saved, root = ROOT) {
+  const problems = [];
+  for (const [name, content] of Object.entries(saved ?? {})) {
+    try {
+      const file = path.join(root, name);
+      if (content === null) fs.rmSync(file, { force: true });
+      else fs.writeFileSync(file, content);
+    } catch (e) {
+      problems.push(`${name}: ${(e.message ?? String(e)).split("\n")[0]}`);
+    }
+  }
+  return { ok: problems.length === 0, problems };
+}
+
+/** Vuelve la base editable al contenido de un respaldo (data/store/respaldo-*). */
+export function restoreStoreFrom(backupDir, dir = STORE) {
+  if (!backupDir || !fs.existsSync(backupDir)) {
+    return { ok: false, problems: [`no existe el respaldo ${backupDir}`] };
+  }
+  const problems = [];
   try {
-    git(["checkout", "--", "server", "data", "mcp.json", "plugin.json"]);
-  } catch {}
+    fs.mkdirSync(dir, { recursive: true });
+    clearSidecar(dir);
+    for (const name of fs.readdirSync(backupDir)) {
+      if (name.startsWith("documents.db")) {
+        fs.copyFileSync(path.join(backupDir, name), path.join(dir, name));
+      }
+    }
+  } catch (e) {
+    problems.push((e.message ?? String(e)).split("\n")[0]);
+  }
+  return { ok: problems.length === 0, problems };
+}
+
+/** Aparta server/<versión> a .server-anterior-<versión> para poder volver atrás. */
+export function stashServer(version, root = ROOT) {
+  const from = path.join(root, "server", version);
+  const to = path.join(root, `.server-anterior-${version}`);
+  if (!fs.existsSync(from)) return null;
+  fs.rmSync(to, { recursive: true, force: true });
+  fs.renameSync(from, to);
+  return to;
+}
+
+/** Devuelve el server apartado a server/<versión>. */
+export function restoreServer(stash, version, root = ROOT) {
+  if (!stash) return { ok: true, problems: [] };
   try {
-    git(["clean", "-fd", "server", "data"]);
-  } catch {}
-  clearSidecar();
+    const dir = path.join(root, "server", version);
+    fs.rmSync(dir, { recursive: true, force: true });
+    if (fs.existsSync(stash)) {
+      fs.mkdirSync(path.join(root, "server"), { recursive: true });
+      fs.renameSync(stash, dir);
+    }
+    return { ok: true, problems: [] };
+  } catch (e) {
+    return { ok: false, problems: [(e.message ?? String(e)).split("\n")[0]] };
+  }
+}
+
+/** Borra el server apartado cuando la publicación salió bien. */
+export function dropServerStash(stash) {
+  if (!stash) return;
+  try {
+    fs.rmSync(stash, { recursive: true, force: true });
+  } catch {
+    // si quedó tomado, se puede borrar a mano después
+  }
 }

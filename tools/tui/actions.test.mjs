@@ -4,7 +4,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { clearSidecar, resetStore } from "./actions.mjs";
+import {
+  clearSidecar, dropServerStash, readManifests, resetStore, restoreManifests, restoreServer,
+  restoreStoreFrom, stashServer,
+} from "./actions.mjs";
 
 test("resetStore borra documents.db* y el sidecar, y conserva installation.id", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "reset-"));
@@ -28,6 +31,74 @@ test("clearSidecar borra el sidecar de hashes que git no puede restaurar", () =>
     assert.equal(fs.existsSync(path.join(dir, ".migration-hashes.json")), false);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("readManifests y restoreManifests devuelven mcp.json y plugin.json a como estaban", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "manifiestos-"));
+  try {
+    fs.writeFileSync(path.join(dir, "mcp.json"), '{"a":1}\n');
+    fs.writeFileSync(path.join(dir, "plugin.json"), '{"version":"1.0.0"}\n');
+    const saved = readManifests(dir);
+    fs.writeFileSync(path.join(dir, "mcp.json"), '{"a":2}\n');
+    fs.writeFileSync(path.join(dir, "plugin.json"), '{"version":"9.9.9"}\n');
+    const r = restoreManifests(saved, dir);
+    assert.equal(r.ok, true);
+    assert.equal(fs.readFileSync(path.join(dir, "mcp.json"), "utf8"), '{"a":1}\n');
+    assert.equal(fs.readFileSync(path.join(dir, "plugin.json"), "utf8"), '{"version":"1.0.0"}\n');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("restoreManifests informa el problema cuando no puede escribir", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "manifiestos2-"));
+  try {
+    fs.mkdirSync(path.join(dir, "mcp.json"));
+    const r = restoreManifests({ "mcp.json": "{}" }, dir);
+    assert.equal(r.ok, false);
+    assert.equal(r.problems.length, 1);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("restoreStoreFrom devuelve la base del respaldo y reporta si no existe", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "restaurar-"));
+  try {
+    const backup = path.join(tmp, "respaldo");
+    const store = path.join(tmp, "store");
+    fs.mkdirSync(backup);
+    fs.mkdirSync(store);
+    fs.writeFileSync(path.join(backup, "documents.db"), "vieja");
+    fs.writeFileSync(path.join(store, "documents.db"), "nueva");
+    fs.writeFileSync(path.join(store, ".migration-hashes.json"), "{}");
+    const r = restoreStoreFrom(backup, store);
+    assert.equal(r.ok, true);
+    assert.equal(fs.readFileSync(path.join(store, "documents.db"), "utf8"), "vieja");
+    assert.equal(fs.existsSync(path.join(store, ".migration-hashes.json")), false);
+    assert.equal(restoreStoreFrom(path.join(tmp, "no-existe"), store).ok, false);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("stashServer aparta el server y restoreServer lo devuelve borrando lo compilado", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "server-"));
+  try {
+    fs.mkdirSync(path.join(root, "server", "3.7.1"), { recursive: true });
+    fs.writeFileSync(path.join(root, "server", "3.7.1", "marca"), "viejo");
+    const stash = stashServer("3.7.1", root);
+    assert.equal(fs.existsSync(path.join(root, "server", "3.7.1")), false);
+    fs.mkdirSync(path.join(root, "server", "3.8.0"), { recursive: true });
+    fs.writeFileSync(path.join(root, "server", "3.8.0", "marca"), "nuevo");
+    const r = restoreServer(stash, "3.7.1", root);
+    assert.equal(r.ok, true);
+    assert.equal(fs.readFileSync(path.join(root, "server", "3.7.1", "marca"), "utf8"), "viejo");
+    dropServerStash(stash);
+    assert.equal(fs.existsSync(stash), false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });
 

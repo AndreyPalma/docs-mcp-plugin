@@ -75,7 +75,7 @@ ejecuta el checkpoint del WAL para que los cambios queden consolidados en
 node tools/tui.mjs
 ```
 
-Abre un menú de tres opciones:
+Abre un menú de cuatro opciones:
 
 1. **Ver estado**: versión publicada, última en npm, snapshot activo, tamaño de la base y
    salud (`integrity_check`, `foreign_key_check`, conteos y migraciones aplicadas).
@@ -83,8 +83,8 @@ Abre un menú de tres opciones:
    npm. Respaldá la base,
    compila la versión nueva, aplica las migraciones sobre una **copia** de
    `data/store/documents.db` y verifica integridad, claves foráneas, conteos y vectores.
-   Si algo no cuadra no publica nada y deja el repo como estaba (el árbol tiene que estar
-   limpio: la red de seguridad es git). Con el ensayo limpio pide confirmación y recién
+   Si algo no cuadra no publica nada y vuelve atrás el servidor, la base y los manifiestos
+   por su cuenta (no usa git). Con el ensayo limpio pide confirmación y recién
    entonces corre `tools/publish.mjs`. Si el ensayo reporta riesgos (migración destructiva,
    migración ya aplicada que cambió de contenido, migración nueva fuera de orden) frena y
    exige escribir `ENTIENDO` para continuar.
@@ -96,13 +96,13 @@ Abre un menú de tres opciones:
    con las migraciones de esa versión. Sirve tanto para la **primera instalación** (cuando
    el plugin no tiene nada publicado: el menú muestra `sin instalar` y la opción 2 queda
    deshabilitada) como para bajar a una versión vieja y probar la opción 2 contra ella.
-   Es destructiva con la base editable: exige escribir la versión para confirmar,
-   cualquier fallo restaura el repo y al terminar ofrece commitear el estado.
+   Es destructiva con la base editable: exige escribir la versión para confirmar y
+   cualquier fallo vuelve atrás el servidor, la base y los manifiestos.
 
-Los respaldos quedan en `data/store/respaldo-<versión>-<fecha>/` (ignorados por git) y el
-registro de hashes de migraciones aplicadas en `data/store/.migration-hashes.json`.
+Los respaldos quedan en `data/store/respaldo-<versión>-<fecha>/` y el registro de hashes de
+migraciones aplicadas en `data/store/.migration-hashes.json`.
 
-Pruebas de la lógica de riesgos: `node --test tools/tui/risks.test.mjs`.
+Pruebas: `node --test tools/tui/*.test.mjs`.
 
 ## Compilar / actualizar Grounded Docs
 

@@ -1,4 +1,4 @@
-// Lectura del estado del plugin: versiones, git, snapshot y salud de la base.
+// Lectura del estado del plugin: versiones, snapshot y salud de la base.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -76,26 +76,6 @@ export function availableVersions() {
     return arr.filter((v) => /^\d+\.\d+\.\d+/.test(v)).sort(compareVersions);
   } catch {
     return null;
-  }
-}
-
-export function git(args) {
-  return execFileSync("git", args, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
-}
-
-export function gitBranch() {
-  try {
-    return git(["branch", "--show-current"]) || "(sin rama)";
-  } catch {
-    return "?";
-  }
-}
-
-export function gitDirtyList() {
-  try {
-    return git(["status", "--porcelain"]).split("\n").filter(Boolean);
-  } catch {
-    return [];
   }
 }
 

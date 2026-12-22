@@ -10,10 +10,13 @@ import {
   destructivePending, editedApplied, listMigrations, outOfOrder, pendingMigrations, recordApplied,
 } from "./tui/migrations.mjs";
 import { rehearsal, runServer } from "./tui/preflight.mjs";
-import { backupStore, buildVersion, publishVersion, resetStore, restoreRepo } from "./tui/actions.mjs";
 import {
-  adminOpen, availableVersions, compiledVersion, git, gitBranch, gitDirtyList, latestVersion, measure,
-  measureStoreCopy, pluginVersion, publishedVersion, snapshotInfo, storeSize,
+  backupStore, buildVersion, dropServerStash, publishVersion, readManifests, resetStore,
+  restoreManifests, restoreServer, restoreStoreFrom, stashServer,
+} from "./tui/actions.mjs";
+import {
+  adminOpen, availableVersions, compiledVersion, latestVersion, measure, measureStoreCopy, pluginVersion,
+  publishedVersion, snapshotInfo, storeSize,
 } from "./tui/state.mjs";
 import { dashboard } from "./tui/dashboard.mjs";
 
@@ -71,8 +74,6 @@ async function readState() {
     plugin: pluginVersion(),
     snapshot: snapshotInfo(),
     store: storeSize(),
-    branch: gitBranch(),
-    dirty: gitDirtyList(),
     admin: await adminOpen(),
   };
 }
@@ -97,11 +98,6 @@ function header(st) {
     `  Base         ${
       st.store ? `data/store/documents.db ${c.dim(`(${mb(st.store)} MB)`)}` : c.dim("sin base editable")
     }` + (st.admin ? c.yellow("  · administración abierta en :6280") : ""),
-  );
-  lines.push(
-    `  Git          ${st.branch} ${
-      st.dirty.length === 0 ? c.green("· limpio") : c.yellow(`· ${st.dirty.length} archivo(s) sin commitear`)
-    }`,
   );
   return lines.join("\n");
 }
@@ -130,10 +126,6 @@ async function showStatus(st) {
   console.log(`  Última npm     ${st.latest ?? "no se pudo consultar"}`);
   console.log(`  Snapshot       ${st.snapshot.exists ? `data/${st.snapshot.hash}/documents.db  (${mb(st.snapshot.size)} MB)` : "—"}`);
   console.log(`  Base editable  ${st.store ? `data/store/documents.db  (${mb(st.store)} MB)` : "sin base"}`);
-  console.log(
-    `  Git            ${st.branch}  ·  ${st.dirty.length === 0 ? "limpio" : `${st.dirty.length} archivo(s) sin commitear`}`,
-  );
-  for (const f of st.dirty.slice(0, 8)) console.log("      " + f);
 
   try {
     const m = measureStoreCopy();
@@ -233,6 +225,64 @@ function verifyPublished(version, expected) {
   return { errors, hash, size: snap.size };
 }
 
+let inFlight = null; // { manifests, stash, version, backup } mientras un flujo toca el proyecto
+
+function beginMutation(backup) {
+  const compiled = compiledVersion();
+  inFlight = {
+    manifests: readManifests(),
+    stash: compiled ? stashServer(compiled) : null,
+    version: compiled,
+    backup,
+  };
+}
+
+function endMutation() {
+  if (!inFlight) return;
+  dropServerStash(inFlight.stash);
+  inFlight = null;
+}
+
+/** Vuelve servidor, base y manifiestos a como estaban y dice la verdad sobre lo que logró. */
+function rollback(message) {
+  const ctx = inFlight;
+  inFlight = null;
+  if (!ctx) {
+    console.log(c.yellow(`  ${message}.`));
+    return;
+  }
+  const problems = [];
+  try {
+    const current = compiledVersion();
+    if (current && current !== ctx.version) {
+      fs.rmSync(path.join(ROOT, "server", current), { recursive: true, force: true });
+    }
+    const r = restoreServer(ctx.stash, ctx.version);
+    if (!r.ok) problems.push(...r.problems.map((p) => `server: ${p}`));
+  } catch (e) {
+    problems.push(`server: ${(e.message ?? String(e)).split("\n")[0]}`);
+  }
+  try {
+    if (ctx.backup) {
+      const r = restoreStoreFrom(ctx.backup);
+      if (!r.ok) problems.push(...r.problems.map((p) => `base: ${p}`));
+    }
+  } catch (e) {
+    problems.push(`base: ${(e.message ?? String(e)).split("\n")[0]}`);
+  }
+  try {
+    const r = restoreManifests(ctx.manifests);
+    if (!r.ok) problems.push(...r.problems.map((p) => `manifiestos: ${p}`));
+  } catch (e) {
+    problems.push(`manifiestos: ${(e.message ?? String(e)).split("\n")[0]}`);
+  }
+  if (problems.length === 0) {
+    console.log(c.yellow(`  ${message}: se volvió al estado anterior (servidor, base y manifiestos).`));
+  } else {
+    console.log(c.red(`  ${message}; no se pudo dejar todo como estaba: ${problems.join(" | ")}`));
+  }
+}
+
 async function updateFlow(st) {
   if (!st.published) {
     console.log(c.yellow("\n  No hay ninguna versión instalada todavía."));
@@ -246,12 +296,6 @@ async function updateFlow(st) {
   if (st.admin) {
     console.log(c.red(`\n  La administración está abierta en ${ADMIN_URL}.`));
     console.log("  Cerrala primero (opción 3 → Enter) y volvé a intentar.");
-    return pause();
-  }
-  if (st.dirty.length) {
-    console.log(c.red("\n  El repo tiene cambios sin commitear:"));
-    for (const f of st.dirty.slice(0, 10)) console.log("    " + f);
-    console.log("  La red de seguridad de la actualización es git: commiteá o descartá esos cambios primero.");
     return pause();
   }
   if (!st.snapshot.exists) {
@@ -269,7 +313,7 @@ async function updateFlow(st) {
   console.log(c.dim("   3. aplica las migraciones sobre una COPIA de la base"));
   console.log(c.dim("   4. verifica integridad, claves foráneas, conteos y vectores"));
   console.log(c.dim("   5. si hay riesgos frena; si todo está limpio, pide confirmación y publica"));
-  console.log(c.dim("   Cualquier fallo deja el repo como estaba."));
+  console.log(c.dim("   Cualquier fallo vuelve atrás el servidor, la base y los manifiestos."));
   const start = (await ask(c.dim("\n  ¿Empezar? [s/N] "))).trim().toLowerCase();
   if (start !== "s" && start !== "si" && start !== "sí") return;
 
@@ -283,6 +327,8 @@ async function updateFlow(st) {
     const before = measureStoreCopy();
     recordApplied(st.compiled ?? st.published, before.applied);
 
+    beginMutation(backup);
+
     step(`Compilando Grounded Docs ${st.available}`);
     buildVersion(st.available);
 
@@ -290,8 +336,8 @@ async function updateFlow(st) {
     const run = rehearsal(st.available);
     if (run.failure) {
       console.log(c.red("\n  Las migraciones fallaron en el ensayo:\n    " + run.failure.replace(/\n/g, "\n    ")));
-      restoreRepo();
-      return pause(c.yellow("No se publicó nada. Repo restaurado"));
+      rollback("No se publicó nada");
+      return pause();
     }
 
     step("Analizando riesgos");
@@ -306,14 +352,14 @@ async function updateFlow(st) {
     printVerdict(verdict, { pending, before: run.before, after: run.after });
 
     if (verdict.errors.length) {
-      restoreRepo();
-      return pause(c.red("Hay errores: no se publicó nada. Repo restaurado"));
+      rollback("Hay errores: no se publicó nada");
+      return pause();
     }
     if (verdict.risks.length) {
       const word = (await ask(c.yellow("  Hay riesgos. Escribí ENTIENDO para continuar: "))).trim().toUpperCase();
       if (word !== "ENTIENDO") {
-        restoreRepo();
-        return pause(c.yellow("Repo restaurado. No se publicó nada"));
+        rollback("No se publicó nada");
+        return pause();
       }
     }
 
@@ -321,8 +367,8 @@ async function updateFlow(st) {
       .trim()
       .toLowerCase();
     if (confirm !== "s" && confirm !== "si" && confirm !== "sí") {
-      restoreRepo();
-      return pause(c.yellow("Repo restaurado. No se publicó nada"));
+      rollback("No se publicó nada");
+      return pause();
     }
 
     step("Publicando");
@@ -332,20 +378,20 @@ async function updateFlow(st) {
     const check = verifyPublished(st.available, run.after);
     if (check.errors.length) {
       for (const e of check.errors) console.log(c.red("    ✖ " + e));
-      restoreRepo();
-      return pause(c.red("La verificación final falló: repo restaurado al estado anterior"));
+      rollback("La verificación final falló");
+      return pause();
     }
 
+    endMutation();
     console.log(c.green(`\n  ✔ Grounded Docs ${st.available} publicado`));
     console.log(`    snapshot  data/${check.hash}/documents.db  (${mb(check.size)} MB)`);
     console.log(`    plugin    ${pluginVersion()}`);
     if (backup) console.log(c.dim(`    respaldo  ${path.relative(ROOT, backup)}`));
-    console.log(c.dim("\n    Falta tu git add, commit y push."));
+    console.log(c.dim("\n    mcp.json ya apunta a la versión nueva."));
     return pause();
   } catch (e) {
-    restoreRepo();
     console.log(c.red("\n  " + (e.message ?? String(e)).split("\n").slice(0, 8).join("\n  ")));
-    console.log(c.yellow("  Falló la actualización: repo restaurado al estado anterior."));
+    rollback("Falló la actualización");
     if (backup) console.log(c.dim("  Respaldo de la base: " + path.relative(ROOT, backup)));
     return pause();
   }
@@ -387,12 +433,6 @@ async function installFlow(st) {
     console.log("  Cerrala primero (opción 3 → Enter) y volvé a intentar.");
     return pause();
   }
-  if (st.dirty.length) {
-    console.log(c.red("\n  El repo tiene cambios sin commitear:"));
-    for (const f of st.dirty.slice(0, 10)) console.log("    " + f);
-    console.log("  Para instalar una versión el repo tiene que estar limpio: la red de seguridad es git.");
-    return pause();
-  }
   const versions = availableVersions();
   if (!versions?.length) {
     console.log(c.red("\n  No pude consultar las versiones publicadas en npm."));
@@ -424,7 +464,7 @@ async function installFlow(st) {
   console.log(
     c.dim(
       st.store
-        ? "   Antes respalda la base actual en data/store/respaldo-… y todo sigue en git."
+        ? "   Antes respalda la base actual en data/store/respaldo-…"
         : "   No hay base editable todavía: no hay datos que perder.",
     ),
   );
@@ -442,6 +482,8 @@ async function installFlow(st) {
       console.log(c.dim("    " + path.relative(ROOT, backup)));
     }
 
+    beginMutation(backup);
+
     step(`Compilando Grounded Docs ${version}`);
     buildVersion(version);
 
@@ -458,10 +500,11 @@ async function installFlow(st) {
     const check = verifyInstalled(version);
     if (check.errors.length) {
       for (const e of check.errors) console.log(c.red("    ✖ " + e));
-      restoreRepo();
-      return pause(c.red("La verificación falló: repo restaurado al estado anterior"));
+      rollback("La verificación falló");
+      return pause();
     }
 
+    endMutation();
     console.log(c.green(`\n  ✔ Grounded Docs ${version} instalada en limpio`));
     console.log(`    base       ${check.applied} migraciones aplicadas  (data/store/documents.db)`);
     console.log(`    snapshot   data/${check.hash}/documents.db  (${mb(check.size)} MB)`);
@@ -470,23 +513,10 @@ async function installFlow(st) {
     if (st.latest && version !== st.latest) {
       console.log(c.dim(`\n    Volvé al menú: la opción 2 va a ofrecer actualizar a ${st.latest}.`));
     }
-    const commit = (await ask(c.dim("\n    ¿Commitear este estado para dejar el árbol limpio? [s/N] ")))
-      .trim()
-      .toLowerCase();
-    if (commit === "s" || commit === "si" || commit === "sí") {
-      try {
-        git(["add", "-A"]);
-        git(["commit", "-m", `chore(tui): Grounded Docs ${version} instalado en limpio`]);
-        console.log(c.green("    Estado commiteado."));
-      } catch (err) {
-        console.log(c.yellow("    No pude commitear: " + (err.message ?? err).split("\n")[0]));
-      }
-    }
     return pause();
   } catch (e) {
-    restoreRepo();
     console.log(c.red("\n  " + (e.message ?? String(e)).split("\n").slice(0, 8).join("\n  ")));
-    console.log(c.yellow("  Falló la instalación: repo restaurado al estado anterior."));
+    rollback("Falló la instalación");
     if (backup) console.log(c.dim("  Respaldo de la base: " + path.relative(ROOT, backup)));
     return pause();
   }
@@ -513,6 +543,7 @@ async function main() {
 }
 
 process.on("SIGINT", () => {
+  if (inFlight) rollback("Interrumpido con Ctrl+C");
   console.log("\n  Hasta luego.");
   process.exit(0);
 });
