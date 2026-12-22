@@ -80,6 +80,10 @@ export function restoreStoreFrom(backupDir, dir = STORE) {
   try {
     fs.mkdirSync(dir, { recursive: true });
     clearSidecar(dir);
+    // Los -wal/-shm que dejó el intento fallido no pueden sobrevivir: se reaplicarían sobre la base restaurada.
+    for (const name of fs.readdirSync(dir)) {
+      if (name.startsWith("documents.db")) fs.rmSync(path.join(dir, name), { force: true });
+    }
     for (const name of fs.readdirSync(backupDir)) {
       if (name.startsWith("documents.db")) {
         fs.copyFileSync(path.join(backupDir, name), path.join(dir, name));

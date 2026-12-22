@@ -112,6 +112,7 @@ function menu(st) {
   lines.push(
     `   ${c.bold("4")}  ${st.published ? "Instalar versión" : c.green("Instalar versión (primera instalación)")}`,
   );
+  lines.push(`   ${c.bold("5")}  Actualizar documentación (indexar y publicar)`);
   lines.push(`   ${c.bold("q")}  Salir`);
   lines.push("");
   return lines.join("\n");
@@ -266,6 +267,8 @@ function rollback(message) {
     if (ctx.backup) {
       const r = restoreStoreFrom(ctx.backup);
       if (!r.ok) problems.push(...r.problems.map((p) => `base: ${p}`));
+    } else {
+      resetStore(); // no había base antes del intento: se borra la que creó
     }
   } catch (e) {
     problems.push(`base: ${(e.message ?? String(e)).split("\n")[0]}`);
@@ -277,7 +280,8 @@ function rollback(message) {
     problems.push(`manifiestos: ${(e.message ?? String(e)).split("\n")[0]}`);
   }
   if (problems.length === 0) {
-    console.log(c.yellow(`  ${message}: se volvió al estado anterior (servidor, base y manifiestos).`));
+    const base = ctx.backup ? "base restaurada del respaldo" : "se borró la base creada por el intento";
+    console.log(c.yellow(`  ${message}: se volvió al estado anterior (servidor, ${base}, manifiestos).`));
   } else {
     console.log(c.red(`  ${message}; no se pudo dejar todo como estaba: ${problems.join(" | ")}`));
   }
@@ -522,6 +526,89 @@ async function installFlow(st) {
   }
 }
 
+async function docsFlow(st) {
+  if (!st.published || !st.compiled) {
+    console.log(c.yellow("\n  No hay ninguna versión instalada. Usá la opción 4 primero."));
+    return pause();
+  }
+  if (st.admin) {
+    console.log(c.red(`\n  La administración está abierta en ${ADMIN_URL}.`));
+    console.log("  Cerrala primero (opción 3 → Enter) y volvé a intentar.");
+    return pause();
+  }
+  const before = measureStoreCopy();
+  if (!before) {
+    console.log(c.red("\n  No hay base editable en data/store."));
+    return pause();
+  }
+
+  console.log("\n  Actualizar documentación\n");
+  console.log(c.dim("   Se abre la administración en :6280 para que agregues o actualices documentación."));
+  console.log(c.dim("   Cuando termines, volvé a la TUI y se publica el snapshot nuevo para el MCP."));
+  await ask(c.dim("\n  Enter para abrir la administración… "));
+  await dashboard(ask);
+
+  const after = measureStoreCopy();
+  if (!after) {
+    console.log(c.red("\n  La base editable desapareció; no hay nada para publicar."));
+    return pause();
+  }
+  const changed =
+    after.counts.libraries !== before.counts.libraries ||
+    after.counts.pages !== before.counts.pages ||
+    after.counts.documents !== before.counts.documents;
+  if (!changed) {
+    console.log(c.dim("\n  La base no cambió: no hay nada para publicar."));
+    return pause();
+  }
+  console.log(
+    `\n  Base actualizada: librerías ${before.counts.libraries} → ${after.counts.libraries}, ` +
+      `páginas ${before.counts.pages} → ${after.counts.pages}, documentos ${before.counts.documents} → ${after.counts.documents}.`,
+  );
+  if (!after.counts.documents) {
+    console.log(c.red("  La base quedó vacía: no se publica un snapshot vacío."));
+    return pause();
+  }
+  const go = (await ask(c.dim("\n  ¿Publicar el snapshot nuevo para el MCP? [S/n] "))).trim().toLowerCase();
+  if (go === "n" || go === "no") {
+    console.log(c.yellow("  No se publicó: la documentación queda solo en la base editable."));
+    return pause();
+  }
+
+  let backup = null;
+  try {
+    step("Respaldando la base");
+    backup = backupStore(st.published);
+    console.log(c.dim("    " + path.relative(ROOT, backup)));
+
+    beginMutation(backup);
+
+    step("Publicando el snapshot de la base actual");
+    publishVersion(compiledVersion());
+
+    step("Verificando el snapshot publicado");
+    const check = verifyPublished(compiledVersion(), after);
+    if (check.errors.length) {
+      for (const e of check.errors) console.log(c.red("    ✖ " + e));
+      rollback("La verificación falló");
+      return pause();
+    }
+
+    endMutation();
+    console.log(c.green("\n  ✔ Documentación publicada"));
+    console.log(`    snapshot  data/${check.hash}/documents.db  (${mb(check.size)} MB)`);
+    console.log(`    plugin    ${pluginVersion()}`);
+    console.log(c.dim(`    respaldo  ${path.relative(ROOT, backup)}`));
+    console.log(c.dim("\n    mcp.json ya apunta a la versión nueva del snapshot."));
+    return pause();
+  } catch (e) {
+    console.log(c.red("\n  " + (e.message ?? String(e)).split("\n").slice(0, 8).join("\n  ")));
+    rollback("Falló la publicación");
+    if (backup) console.log(c.dim("  Respaldo de la base: " + path.relative(ROOT, backup)));
+    return pause();
+  }
+}
+
 async function main() {
   while (true) {
     const st = await readState();
@@ -533,6 +620,7 @@ async function main() {
     else if (opt === "2") await updateFlow(st);
     else if (opt === "3") await dashboard(ask);
     else if (opt === "4") await installFlow(st);
+    else if (opt === "5") await docsFlow(st);
     else if (opt === "q" || opt === "0") break;
     else if (opt !== "") {
       console.log(c.yellow("  Opción no válida."));

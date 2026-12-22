@@ -75,7 +75,7 @@ ejecuta el checkpoint del WAL para que los cambios queden consolidados en
 node tools/tui.mjs
 ```
 
-Abre un menú de cuatro opciones:
+Abre un menú de cinco opciones:
 
 1. **Ver estado**: versión publicada, última en npm, snapshot activo, tamaño de la base y
    salud (`integrity_check`, `foreign_key_check`, conteos y migraciones aplicadas).
@@ -98,6 +98,11 @@ Abre un menú de cuatro opciones:
    deshabilitada) como para bajar a una versión vieja y probar la opción 2 contra ella.
    Es destructiva con la base editable: exige escribir la versión para confirmar y
    cualquier fallo vuelve atrás el servidor, la base y los manifiestos.
+
+5. **Actualizar documentación (indexar y publicar)**: abre la administración para agregar o
+   actualizar documentación y, al cerrarla, publica el snapshot nuevo para el MCP (no
+   recompila si la versión ya está compilada), lo verifica y avisa si la base no cambió.
+   Es el camino para que los compañeros vean la documentación nueva.
 
 Los respaldos quedan en `data/store/respaldo-<versión>-<fecha>/` y el registro de hashes de
 migraciones aplicadas en `data/store/.migration-hashes.json`.

@@ -72,10 +72,14 @@ test("restoreStoreFrom devuelve la base del respaldo y reporta si no existe", ()
     fs.mkdirSync(store);
     fs.writeFileSync(path.join(backup, "documents.db"), "vieja");
     fs.writeFileSync(path.join(store, "documents.db"), "nueva");
+    fs.writeFileSync(path.join(store, "documents.db-wal"), "wal-viejo");
+    fs.writeFileSync(path.join(store, "documents.db-shm"), "shm-viejo");
     fs.writeFileSync(path.join(store, ".migration-hashes.json"), "{}");
     const r = restoreStoreFrom(backup, store);
     assert.equal(r.ok, true);
     assert.equal(fs.readFileSync(path.join(store, "documents.db"), "utf8"), "vieja");
+    assert.equal(fs.existsSync(path.join(store, "documents.db-wal")), false);
+    assert.equal(fs.existsSync(path.join(store, "documents.db-shm")), false);
     assert.equal(fs.existsSync(path.join(store, ".migration-hashes.json")), false);
     assert.equal(restoreStoreFrom(path.join(tmp, "no-existe"), store).ok, false);
   } finally {
