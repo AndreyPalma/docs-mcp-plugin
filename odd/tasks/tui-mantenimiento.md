@@ -11,10 +11,10 @@ Rama `feat/tui-mantenimiento`. Objetivo: administrar la publicación con tres op
 
 ## Tasks
 
-- **T1 · S1, S4** — Esqueleto de la TUI, menú de tres opciones y lectura de estado (versiones, snapshot, git, base). Route: inline. Commit: pendiente.
-- **T2 · S2** — Flujo de actualización: respaldo, compilación, ensayo sobre copia, análisis de riesgos, confirmación, publicación y verificación. Route: inline. Commit: pendiente.
-- **T3 · S3** — Dashboard web: levantar, esperar ping, abrir pestaña, esperar confirmación y cerrar el proceso. Route: inline. Commit: pendiente.
-- **T4 · S1-S4** — Verificación con `node --test` y README. Route: inline. Commit: pendiente.
+- **T1 · S1, S4** — Esqueleto de la TUI, menú de tres opciones y lectura de estado (versiones, snapshot, git, base). Route: inline. Commit: b96debb.
+- **T2 · S2** — Flujo de actualización: respaldo, compilación, ensayo sobre copia, análisis de riesgos, confirmación, publicación y verificación. Route: inline. Commit: 0987aeb.
+- **T3 · S3** — Dashboard web: levantar, esperar ping, abrir pestaña, esperar confirmación y cerrar el proceso. Route: inline. Commit: 0987aeb.
+- **T4 · S1-S4** — Verificación con `node --test` y README. Route: inline. Commit: 0987aeb.
 
 ## Log
 
@@ -28,3 +28,5 @@ Para manejar de forma mas comoda la administracion del MCP, con opciones que con
 - Dashboard Web Grounded Docs, que al entrar a esa opcion se habilite la web para administrar y se abra automaticamente en una pestaña y dejar la TUI con la confirmacion para cerrar el proceso del dashboard levantado y continuar"
 - **L3** — Decisiones del usuario en el cuestionario: alcance "Guardas + lanzar admin"; mutaciones "Sí, con guardas".
 - **L4** — Base actual: 21 migraciones aplicadas (000..020), tablas libraries/versions/pages/documents/documents_vec/_schema_migrations, embeddings en null (modo full-text), DB 0.8 MB, 0 vectores. `integrity_check` ok, `foreign_key_check` 0.
+- **L5** — Corte de slices: b96debb (524 líneas autoradas: módulos y tests) y 0987aeb (467 líneas: entrada de la TUI, dashboard y README). Total 991 sobre main; es un solo feature branch.
+- **E1** — Verificación observada: `node --test tools/tui/risks.test.mjs` 8/8 en verde tras ver el rojo inicial por módulo inexistente. `printf '1\n\nq\n' | node tools/tui.mjs` muestra estado y salud (integrity ok, 0 FK, 21 migraciones aplicadas, sin pendientes). `printf '3\n\nq\n' | node tools/tui.mjs` levanta :6280, responde ping, abre la pestaña y cierra el proceso sin dejarlo vivo. `restoreRepo()` no toca tools/, odd/, el sidecar ni el snapshot cuando el árbol está limpio. Ensayo sobre copia con 3.7.1: failure null, before == after.
