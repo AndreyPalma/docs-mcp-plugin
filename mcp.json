@@ -11,7 +11,7 @@
         "stdio",
         "--read-only",
         "--store-path",
-        "${PLUGIN_ROOT}/data/e0c861a86920",
+        "${PLUGIN_ROOT}/data/5cc64ccf74eb",
         "--config",
         "${PLUGIN_ROOT}/data/config.yaml"
       ],
