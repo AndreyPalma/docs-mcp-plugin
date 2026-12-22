@@ -163,37 +163,32 @@ export function measure(file, { readonly = false } = {}) {
   } catch {
     applied = [];
   }
-  // Huella del contenido real: detecta cualquier edición, incluso del mismo largo.
-  // Incluye librerías (nombre y descripción), versiones, páginas y documentos.
+  // Huella de TODA la base: esquema + todas las tablas legibles, fila por fila.
+  // Cubre cualquier cambio (contenido, descripciones, metadatos, embeddings, índices FTS).
   let fingerprint = "";
   try {
-    const hash = crypto.createHash("sha1");
+    const hash = crypto.createHash("sha256");
+    const asText = (r) => JSON.stringify(r, (k, v) => (v instanceof Uint8Array ? Buffer.from(v).toString("base64") : v));
     try {
-      for (const l of db.prepare("select id, name, display_name from libraries order by id").all()) {
-        hash.update(`L${l.id}|${l.name ?? ""}|${l.display_name ?? ""}|`);
+      for (const o of db.prepare("select type, name, sql from sqlite_master where name not like 'sqlite_%' order by name").all()) {
+        hash.update(`S|${o.type}|${o.name}|${o.sql ?? ""}\n`);
       }
-    } catch {
+    } catch {}
+    let tables = [];
+    try {
+      tables = db.prepare("select name from sqlite_master where type = 'table' and name not like 'sqlite_%' order by name").all().map((r) => r.name);
+    } catch {}
+    for (const name of tables) {
       try {
-        for (const l of db.prepare("select id, name from libraries order by id").all()) {
-          hash.update(`L${l.id}|${l.name ?? ""}|`);
-        }
-      } catch {}
+        const rows = db.prepare(`select * from "${String(name).replace(/"/g, '""')}"`).all().map(asText);
+        rows.sort();
+        hash.update(`T|${name}|${rows.length}\n`);
+        for (const row of rows) hash.update(row + "\n");
+      } catch {
+        // tablas virtuales que necesitan una extensión (p. ej. documents_vec): se omiten;
+        // sus tablas sombra sí se leen y cubren los vectores.
+      }
     }
-    try {
-      for (const v of db.prepare("select id, library_id, name, status from versions order by id").all()) {
-        hash.update(`V${v.id}|${v.library_id}|${v.name ?? ""}|${v.status ?? ""}|`);
-      }
-    } catch {}
-    try {
-      for (const p of db.prepare("select id, url, title from pages order by id").all()) {
-        hash.update(`P${p.id}|${p.url ?? ""}|${p.title ?? ""}|`);
-      }
-    } catch {}
-    try {
-      for (const r of db.prepare("select id, content from documents order by id").all()) {
-        hash.update(`D${r.id}|`).update(r.content ?? "");
-      }
-    } catch {}
     fingerprint = hash.digest("hex");
   } catch {
     fingerprint = "";

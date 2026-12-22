@@ -14,7 +14,7 @@ test("measure mide una base y usa node:sqlite (sin better-sqlite3 del server)", 
   assert.ok(m.applied.length > 0);
   assert.equal(typeof m.counts.libraries, "number");
   assert.doesNotMatch(process.moduleLoadList.join(","), /better.?sqlite3/i);
-  assert.match(m.fingerprint, /^[0-9a-f]{40}$/);
+  assert.match(m.fingerprint, /^[0-9a-f]{64}$/);
   assert.equal(measureStoreCopy().fingerprint, m.fingerprint);
 });
 
@@ -69,6 +69,29 @@ test("measure detecta una edición del mismo largo en el título de una página"
     const b = measure(file);
     assert.equal(a.counts.pages, b.counts.pages);
     assert.notEqual(a.fingerprint, b.fingerprint);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("measure detecta cambios en cualquier tabla (metadata y embeddings)", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "huella-todo-"));
+  const file = path.join(dir, "documents.db");
+  try {
+    let db = new DatabaseSync(file);
+    db.exec("create table metadata(key text, value text); create table documents(id integer, content text, embedding blob); insert into metadata values ('a','1'); insert into documents(id,content,embedding) values (1,'abc', x'0102');");
+    db.close();
+    const a = measure(file);
+    db = new DatabaseSync(file);
+    db.exec("update metadata set value='2' where key='a';");
+    db.close();
+    const b = measure(file);
+    assert.notEqual(a.fingerprint, b.fingerprint);
+    db = new DatabaseSync(file);
+    db.exec("update documents set embedding = x'0103' where id = 1;");
+    db.close();
+    const c = measure(file);
+    assert.notEqual(b.fingerprint, c.fingerprint);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
