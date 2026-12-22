@@ -13,6 +13,8 @@ test("measure mide una base y usa node:sqlite (sin better-sqlite3 del server)", 
   assert.ok(m.applied.length > 0);
   assert.equal(typeof m.counts.libraries, "number");
   assert.doesNotMatch(process.moduleLoadList.join(","), /better.?sqlite3/i);
+  assert.match(m.fingerprint, /^[0-9a-f]{40}$/);
+  assert.equal(measureStoreCopy().fingerprint, m.fingerprint);
 });
 
 test("measure sobre una base vacía informa integridad ok y conteos en cero", () => {

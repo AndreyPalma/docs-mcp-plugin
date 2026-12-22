@@ -1,4 +1,5 @@
 // Lectura del estado del plugin: versiones, snapshot y salud de la base.
+import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -162,8 +163,20 @@ export function measure(file, { readonly = false } = {}) {
   } catch {
     applied = [];
   }
+  // Huella barata del contenido: detecta ediciones que no cambian los conteos.
+  let fingerprint = "";
+  try {
+    const docs = db.prepare("select id, length(content) as n from documents order by id").all();
+    const pgs = db.prepare("select url, title from pages order by id").all();
+    fingerprint = crypto
+      .createHash("sha1")
+      .update(docs.map((r) => `${r.id}:${r.n}`).join(";") + "|" + pgs.map((p) => `${p.url}|${p.title}`).join(";"))
+      .digest("hex");
+  } catch {
+    fingerprint = "";
+  }
   db.close();
-  return { counts, integrity, fk, applied, size: fs.statSync(file).size };
+  return { counts, integrity, fk, applied, fingerprint, size: fs.statSync(file).size };
 }
 
 /** Mide la base editable sin tocar el original: trabaja sobre una copia. null si no hay base. */

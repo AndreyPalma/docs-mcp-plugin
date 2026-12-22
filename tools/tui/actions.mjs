@@ -78,16 +78,16 @@ export function restoreStoreFrom(backupDir, dir = STORE) {
   }
   const problems = [];
   try {
+    const files = fs.readdirSync(backupDir).filter((n) => n.startsWith("documents.db"));
+    if (files.length === 0) return { ok: false, problems: [`el respaldo ${backupDir} no tiene base`] };
     fs.mkdirSync(dir, { recursive: true });
     clearSidecar(dir);
     // Los -wal/-shm que dejó el intento fallido no pueden sobrevivir: se reaplicarían sobre la base restaurada.
     for (const name of fs.readdirSync(dir)) {
       if (name.startsWith("documents.db")) fs.rmSync(path.join(dir, name), { force: true });
     }
-    for (const name of fs.readdirSync(backupDir)) {
-      if (name.startsWith("documents.db")) {
-        fs.copyFileSync(path.join(backupDir, name), path.join(dir, name));
-      }
+    for (const name of files) {
+      fs.copyFileSync(path.join(backupDir, name), path.join(dir, name));
     }
   } catch (e) {
     problems.push((e.message ?? String(e)).split("\n")[0]);

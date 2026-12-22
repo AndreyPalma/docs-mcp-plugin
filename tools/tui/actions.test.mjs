@@ -87,6 +87,22 @@ test("restoreStoreFrom devuelve la base del respaldo y reporta si no existe", ()
   }
 });
 
+test("restoreStoreFrom no borra la base viva si el respaldo no tiene archivos de base", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "restaurar2-"));
+  try {
+    const backup = path.join(tmp, "respaldo");
+    const store = path.join(tmp, "store");
+    fs.mkdirSync(backup);
+    fs.mkdirSync(store);
+    fs.writeFileSync(path.join(store, "documents.db"), "viva");
+    const r = restoreStoreFrom(backup, store);
+    assert.equal(r.ok, false);
+    assert.equal(fs.readFileSync(path.join(store, "documents.db"), "utf8"), "viva");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test("stashServer aparta el server y restoreServer lo devuelve borrando lo compilado", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "server-"));
   try {

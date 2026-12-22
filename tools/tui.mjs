@@ -228,11 +228,12 @@ function verifyPublished(version, expected) {
 
 let inFlight = null; // { manifests, stash, version, backup } mientras un flujo toca el proyecto
 
-function beginMutation(backup) {
+function beginMutation(backup, { stash = true } = {}) {
   const compiled = compiledVersion();
   inFlight = {
     manifests: readManifests(),
-    stash: compiled ? stashServer(compiled) : null,
+    // Solo se aparta el server cuando el flujo va a compilar: quien solo publica no lo toca.
+    stash: stash && compiled ? stashServer(compiled) : null,
     version: compiled,
     backup,
   };
@@ -554,6 +555,7 @@ async function docsFlow(st) {
     return pause();
   }
   const changed =
+    after.fingerprint !== before.fingerprint ||
     after.counts.libraries !== before.counts.libraries ||
     after.counts.pages !== before.counts.pages ||
     after.counts.documents !== before.counts.documents;
@@ -581,7 +583,7 @@ async function docsFlow(st) {
     backup = backupStore(st.published);
     console.log(c.dim("    " + path.relative(ROOT, backup)));
 
-    beginMutation(backup);
+    beginMutation(backup, { stash: false });
 
     step("Publicando el snapshot de la base actual");
     publishVersion(compiledVersion());
@@ -605,6 +607,7 @@ async function docsFlow(st) {
     console.log(c.red("\n  " + (e.message ?? String(e)).split("\n").slice(0, 8).join("\n  ")));
     rollback("Falló la publicación");
     if (backup) console.log(c.dim("  Respaldo de la base: " + path.relative(ROOT, backup)));
+    console.log(c.dim("  La documentación indexada sigue en data/store: se puede volver a publicar."));
     return pause();
   }
 }
