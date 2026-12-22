@@ -4,12 +4,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import * as readline from "node:readline/promises";
-import { ADMIN_URL, DATA_DIR, ROOT, mb } from "./lib.mjs";
+import { ADMIN_URL, DATA_DIR, ROOT, STORE, mb } from "./lib.mjs";
 import { analyze, compareVersions, pickVersion } from "./tui/risks.mjs";
 import {
   destructivePending, editedApplied, listMigrations, outOfOrder, pendingMigrations, recordApplied,
 } from "./tui/migrations.mjs";
-import { rehearsal } from "./tui/preflight.mjs";
+import { rehearsal, runServer } from "./tui/preflight.mjs";
 import { backupStore, buildVersion, publishVersion, resetStore, restoreRepo } from "./tui/actions.mjs";
 import {
   adminOpen, availableVersions, compiledVersion, gitBranch, gitDirtyList, latestVersion, measure,
@@ -410,7 +410,10 @@ async function installFlow(st) {
     step("Reseteando la base editable");
     resetStore();
 
-    step("Publicando (la base nueva se crea con las migraciones de la versión)");
+    step(`Creando la base vacía con las migraciones de ${version}`);
+    runServer(version, STORE);
+
+    step("Publicando el snapshot de la base nueva");
     publishVersion(version);
 
     step("Verificando");
