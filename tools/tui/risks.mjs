@@ -65,6 +65,9 @@ export function analyze({ before, after, destructive = {}, edited = [], outOfOrd
     if (typeof b === "number" && typeof a === "number" && a < b) {
       errors.push(`las ${label} bajaron: ${b} → ${a}`);
     }
+    if (typeof b === "number" && typeof a !== "number") {
+      errors.push(`no se pudo medir ${label} después de migrar (¿la tabla desapareció o cambió de nombre?)`);
+    }
   }
 
   for (const file of edited) errors.push(`migración ya aplicada fue editada en la versión nueva: ${file}`);

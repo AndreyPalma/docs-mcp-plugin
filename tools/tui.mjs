@@ -81,7 +81,7 @@ function header(st) {
   const lines = [
     c.bold("  Grounded Docs · mantenimiento del plugin"),
     c.dim("  " + "─".repeat(60)),
-    `  Publicado    ${c.bold(st.published ?? "—")}${st.plugin ? c.dim(`  plugin ${st.plugin}`) : ""}`,
+    `  Publicado    ${c.bold(st.published ?? "—")}${st.plugin ? c.dim(`  plugin ${st.plugin}`) : ""}${st.compiled ? c.dim(`  compilado ${st.compiled}`) : ""}`,
   ];
   if (st.available) lines.push(`  Última npm   ${c.bold(st.available)}  ${c.yellow("⬆ actualización disponible")}`);
   else if (st.latest) lines.push(`  Última npm   ${st.latest}  ${c.green("· al día")}`);

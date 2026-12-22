@@ -93,7 +93,7 @@ Abre un menú de tres opciones:
 Los respaldos quedan en `data/store/respaldo-<versión>-<fecha>/` (ignorados por git) y el
 registro de hashes de migraciones aplicadas en `data/store/.migration-hashes.json`.
 
-Pruebas de la lógica de riesgos: `node --test tools/tui`.
+Pruebas de la lógica de riesgos: `node --test tools/tui/risks.test.mjs`.
 
 ## Compilar / actualizar Grounded Docs
 

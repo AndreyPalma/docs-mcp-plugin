@@ -74,6 +74,20 @@ test("analyze alerta riesgos por migración destructiva, editada o fuera de orde
   assert.match(risks.join("\n"), /fuera de orden: 000-late\.sql/);
 });
 
+test("analyze bloquea cuando una tabla desaparece o no se puede medir", () => {
+  const before = ok(counts);
+  const after = { counts: { ...counts, pages: null }, integrity: "ok", fk: 0 };
+  const { errors } = analyze({ before, after });
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /no se pudo medir páginas/);
+});
+
+test("compareVersions maneja dos dígitos y betas", () => {
+  assert.ok(compareVersions("3.7.1", "3.7.10") < 0);
+  assert.ok(compareVersions("3.8.0-beta.1", "3.8.0-beta.2") < 0);
+  assert.ok(compareVersions("3.8.0", "3.8.0-beta.2") > 0);
+});
+
 test("analyze limpio no reporta nada", () => {
   const { errors, risks } = analyze({ before: ok(counts), after: ok(counts), pending: [], destructive: {}, edited: [], outOfOrder: [] });
   assert.deepEqual([errors, risks], [[], []]);
