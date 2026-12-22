@@ -1,0 +1,81 @@
+# docs-mcp-plugin
+
+Plugin portable [Agent Plugins 1.1.0](https://agent-plugins.org/) que empaqueta
+[Grounded Docs](https://grounded.tools/) (`@arabold/docs-mcp-server`) con su build
+y dependencias listas para usar. Los desarrolladores que lo reciben no ejecutan
+`npm install`: el cliente MCP inicia `server/<versión>/dist/server.js` con Node.
+
+## Requisitos
+
+- Node.js `>= 22.14` en la máquina de quien consume el plugin.
+- Build actual: Windows x64 (dependencias nativas vendorizadas).
+- Para mantener el plugin: acceso a npm (solo al compilar una versión nueva).
+
+## Estructura
+
+```text
+plugin.json              manifiesto Agent Plugins (1.1.0)
+mcp.json                 servidor MCP "grounded-docs" (stdio, read-only)
+server/<versión>/        build vendorizado de @arabold/docs-mcp-server
+  dist/server.js         entrada del MCP
+  node_modules/          solo paquetes nativos / que leen archivos propios
+  db/, public/           migraciones y UI de administración
+data/config.yaml         configuración del equipo (se lee, no se modifica)
+data/<hash>/             snapshot inmutable de la base que usa el MCP
+data/store/              base editable (documents.db e installation.id versionados en Git)
+tools/                   scripts de mantenimiento (admin, publish, build)
+build.mjs                compila una versión de Grounded Docs
+```
+
+## Consumir el plugin
+
+Un cliente compatible con Agent Plugins lee `plugin.json` y `mcp.json`, y arranca
+el servidor `grounded-docs` con `${PLUGIN_ROOT}` apuntando a la raíz del plugin.
+No requiere red ni instalación de dependencias.
+
+## Administrar la documentación
+
+1. Levantar la web de administración:
+
+   ```bash
+   node tools/admin.mjs
+   ```
+
+   Queda en <http://localhost:6280> con la base `data/store/documents.db`.
+   Indexá, actualizá o borrá documentación desde ahí y cerrá con `Ctrl+C`
+   antes de commitear o publicar.
+
+2. Publicar el snapshot para los compañeros:
+
+   ```bash
+   node tools/publish.mjs
+   ```
+
+   - Si hay una versión nueva de `@arabold/docs-mcp-server` en npm, primero la
+     compila en `server/<versión>/` (se puede forzar con `node tools/publish.mjs 3.7.1`).
+   - Aplica migraciones, ejecuta un `wal_checkpoint(TRUNCATE)` para que
+     `data/store/documents.db` contenga todos los cambios, genera
+     `data/<hash>/documents.db` con `VACUUM INTO`, actualiza `mcp.json` y sube
+     el `patch` de `plugin.json`.
+   - Luego queda pendiente tu `git add`, `commit` y `push`.
+
+`data/store/documents.db` y `data/store/installation.id` se versionan en Git, así
+que la base editable no se pierde y se puede recuperar con
+`git checkout -- data/store/documents.db data/store/installation.id`. Los archivos
+transitorios de SQLite (`documents.db-wal`, `documents.db-shm`), los respaldos
+`respaldo-*` y `snapshot.db` siguen ignorados.
+
+Cerrá la administración con `Ctrl+C` antes de hacer commit o publicar; `publish`
+ejecuta el checkpoint del WAL para que los cambios queden consolidados en
+`data/store/documents.db`.
+
+## Compilar / actualizar Grounded Docs
+
+```bash
+node build.mjs <versión>
+```
+
+Descarga `@arabold/docs-mcp-server@<versión>`, fusiona el JavaScript en
+`dist/server.js` con esbuild y copia a `server/<versión>/` los paquetes que no se
+pueden fusionar (nativos como `better-sqlite3`, `sqlite-vec`, `tree-sitter`,
+`@xberg-io/xberg`). El resultado es autocontenido salvo por Node, que lo ejecuta.

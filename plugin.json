@@ -1,6 +1,22 @@
 {
-  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
   "name": "docs-mcp-plugin",
-  "version": "1.0.0",
-  "description": "Grounded Docs (docs-mcp-server): tools de consulta con la documentación publicada por el equipo."
+  "displayName": "Grounded Docs",
+  "version": "1.0.2",
+  "description": "Grounded Docs (docs-mcp-server): tools de consulta con la documentación publicada por el equipo.",
+  "author": {
+    "name": "Andrey Palma",
+    "email": "apalmapj@outlook.com",
+    "url": "https://github.com/AndreyPalma"
+  },
+  "homepage": "https://github.com/AndreyPalma/docs-mcp-plugin",
+  "repository": "https://github.com/AndreyPalma/docs-mcp-plugin",
+  "license": "MIT",
+  "keywords": [
+    "docs",
+    "mcp",
+    "documentation",
+    "grounded-docs",
+    "search"
+  ]
 }

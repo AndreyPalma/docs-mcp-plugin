@@ -11,6 +11,11 @@ import {
 } from "./lib.mjs";
 
 const fail = (msg) => { console.error(msg); process.exit(1); };
+const pluginFile = path.join(ROOT, "plugin.json");
+const plugin = JSON.parse(fs.readFileSync(pluginFile, "utf8"));
+const schemaVersion = plugin.$schema?.match(/\/schemas\/([^/]+)\/plugin\.schema\.json$/)?.[1];
+if (!schemaVersion) fail(`plugin.json tiene un $schema no reconocido: ${plugin.$schema}`);
+const mcpSchema = `https://agent-plugins.org/schemas/${schemaVersion}/mcp.schema.json`;
 const source = path.join(STORE, "documents.db");
 if (!fs.existsSync(source)) fail("No hay base en data/store. Indexa primero con: node tools/admin.mjs");
 if (await fetch(`${ADMIN_URL}/api/ping`).then((r) => r.ok, () => false)) {
@@ -56,10 +61,18 @@ for (const l of JSON.parse(libs)) {
   console.log(`- ${l.name}: ${l.versions.map((v) => `${v.version || "sin versión"} (${v.uniqueUrlCount} páginas)`).join(", ")}`);
 }
 
+// La base editable se versiona: consolida el WAL para que documents.db quede completo.
+const Database = createRequire(serverJs(version))("better-sqlite3");
+const store = new Database(source);
+const checkpoint = store.pragma("wal_checkpoint(TRUNCATE)");
+store.close();
+if (checkpoint[0]?.busy) {
+  fail("La base editable sigue en uso: WAL ocupado. Cierra la administración y repite.");
+}
+
 // VACUUM INTO genera una copia consistente y compacta en un solo archivo.
 const snapshot = path.join(STORE, "snapshot.db");
 fs.rmSync(snapshot, { force: true });
-const Database = createRequire(serverJs(version))("better-sqlite3");
 const db = new Database(source, { readonly: true });
 db.prepare("VACUUM INTO ?").run(snapshot);
 db.close();
@@ -79,21 +92,22 @@ fs.copyFileSync(path.join(STORE, "installation.id"), path.join(DATA_DIR, hash, "
 
 // Solo toca la entrada grounded-docs; conserva los demás MCP del plugin.
 const mcpFile = path.join(ROOT, "mcp.json");
-const mcp = fs.existsSync(mcpFile)
-  ? JSON.parse(fs.readFileSync(mcpFile, "utf8"))
-  : { $schema: "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json" };
-mcp.mcpServers = {
-  ...mcp.mcpServers,
-  "grounded-docs": {
-    type: "stdio",
-    command: "node",
-    args: [
-      `\${PLUGIN_ROOT}/server/${version}/dist/server.js`,
-      "mcp", "--protocol", "stdio", "--read-only",
-      "--store-path", `\${PLUGIN_ROOT}/data/${hash}`,
-      "--config", "${PLUGIN_ROOT}/data/config.yaml",
-    ],
-    env: COMMON_ENV,
+const existingMcp = fs.existsSync(mcpFile) ? JSON.parse(fs.readFileSync(mcpFile, "utf8")) : {};
+const mcp = {
+  $schema: mcpSchema,
+  mcpServers: {
+    ...(existingMcp.mcpServers ?? {}),
+    "grounded-docs": {
+      type: "stdio",
+      command: "node",
+      args: [
+        `\${PLUGIN_ROOT}/server/${version}/dist/server.js`,
+        "mcp", "--protocol", "stdio", "--read-only",
+        "--store-path", `\${PLUGIN_ROOT}/data/${hash}`,
+        "--config", "${PLUGIN_ROOT}/data/config.yaml",
+      ],
+      env: COMMON_ENV,
+    },
   },
 };
 fs.writeFileSync(mcpFile, `${JSON.stringify(mcp, null, 2)}\n`);
@@ -107,8 +121,6 @@ for (const name of fs.readdirSync(DATA_DIR)) {
   }
 }
 
-const pluginFile = path.join(ROOT, "plugin.json");
-const plugin = JSON.parse(fs.readFileSync(pluginFile, "utf8"));
 const [major, minor, patch] = plugin.version.split(".").map(Number);
 plugin.version = `${major}.${minor}.${patch + 1}`;
 fs.writeFileSync(pluginFile, `${JSON.stringify(plugin, null, 2)}\n`);

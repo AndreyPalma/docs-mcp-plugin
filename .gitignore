@@ -4,5 +4,11 @@
 !/data/
 !/data/**
 
-# Base editable de quien administra: no se sube.
-/data/store/
+# La base editable de administración se versiona para no perderla al publicar.
+# Quedan ignorados los transitorios de SQLite (-wal, -shm), respaldo-* y snapshot.db.
+/data/store/*
+!/data/store/documents.db
+!/data/store/installation.id
+
+# Índices locales de herramientas (Gentle Shell).
+/.atl/

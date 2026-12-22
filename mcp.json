@@ -1,0 +1,27 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/mcp.schema.json",
+  "mcpServers": {
+    "grounded-docs": {
+      "type": "stdio",
+      "command": "node",
+      "args": [
+        "${PLUGIN_ROOT}/server/3.7.1/dist/server.js",
+        "mcp",
+        "--protocol",
+        "stdio",
+        "--read-only",
+        "--store-path",
+        "${PLUGIN_ROOT}/data/c5749531cd5f",
+        "--config",
+        "${PLUGIN_ROOT}/data/config.yaml"
+      ],
+      "env": {
+        "DOCS_MCP_TELEMETRY": "false",
+        "OPENAI_API_KEY": "",
+        "NODE_USE_SYSTEM_CA": "1",
+        "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD": "1",
+        "PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH": "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"
+      }
+    }
+  }
+}
