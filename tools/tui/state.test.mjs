@@ -97,6 +97,26 @@ test("measure detecta cambios en cualquier tabla (metadata y embeddings)", () =>
   }
 });
 
+test("measure no falla con una base mínima y tolera esquemas viejos", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "huella-min-"));
+  const file = path.join(dir, "documents.db");
+  try {
+    let db = new DatabaseSync(file);
+    db.exec("create table libraries(id integer primary key, name text); insert into libraries values (1, 'unu');");
+    db.close();
+    const a = measure(file);
+    assert.equal(a.counts.libraries, 1);
+    assert.equal(a.counts.versions, null);
+    assert.match(a.fingerprint, /^[0-9a-f]{64}$/);
+    db = new DatabaseSync(file);
+    db.exec("update libraries set name = 'otra' where id = 1;");
+    db.close();
+    assert.notEqual(a.fingerprint, measure(file).fingerprint);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("measure sobre una base vacía informa integridad ok y conteos en cero", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "medir-"));
   const file = path.join(dir, "documents.db");

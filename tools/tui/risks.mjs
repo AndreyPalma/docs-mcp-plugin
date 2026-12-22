@@ -36,6 +36,17 @@ export function pickVersion(versions, input) {
   return versions.includes(want) ? want : null;
 }
 
+/** ¿La base editable difiere del snapshot publicado? (sin snapshot publicado, siempre sí) */
+export function docsChanged(after, published) {
+  if (!published) return true;
+  return (
+    after.fingerprint !== published.fingerprint ||
+    after.counts.libraries !== published.counts.libraries ||
+    after.counts.pages !== published.counts.pages ||
+    after.counts.documents !== published.counts.documents
+  );
+}
+
 /** Sentencias de una migración que pueden destruir datos o reescribirlos. */
 export function destructiveStatements(sql) {
   const clean = String(sql)

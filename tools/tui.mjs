@@ -1,11 +1,11 @@
 // TUI de mantenimiento del plugin Grounded Docs.
 //   node tools/tui.mjs
-// Tres opciones: ver estado, actualizar y dashboard web. El resto es automático.
+// Estado, actualizar, instalar versión y actualizar documentación. El resto es automático.
 import fs from "node:fs";
 import path from "node:path";
 import * as readline from "node:readline/promises";
 import { ADMIN_URL, DATA_DIR, ROOT, STORE, mb } from "./lib.mjs";
-import { analyze, compareVersions, pickVersion } from "./tui/risks.mjs";
+import { analyze, compareVersions, docsChanged, pickVersion } from "./tui/risks.mjs";
 import {
   destructivePending, editedApplied, listMigrations, outOfOrder, pendingMigrations, recordApplied,
 } from "./tui/migrations.mjs";
@@ -105,7 +105,7 @@ function header(st) {
 function menu(st) {
   const lines = ["", `   ${c.bold("1")}  Ver estado`];
   if (st.available) lines.push(`   ${c.bold("2")}  ${c.green(`Actualizar a ${st.available}`)}`);
-  else if (!st.published) lines.push(`   ${c.dim("2")}  ${c.dim("Actualizar · no hay nada instalado (usá 4)")}`);
+  else if (!st.published) lines.push(`   ${c.dim("2")}  ${c.dim("Actualizar · no hay nada instalado (usá 3)")}`);
   else if (st.latest) lines.push(`   ${c.dim("2")}  ${c.dim(`Actualizar · ya estás en la última (${st.published})`)}`);
   else lines.push(`   ${c.dim("2")}  ${c.dim("Actualizar · no se pudo consultar npm")}`);
   lines.push(
@@ -563,13 +563,7 @@ async function docsFlow(st) {
   // Se compara la base editable contra el snapshot publicado: así entra cualquier cambio,
   // incluso uno que ya estaba en la base antes de abrir la administración.
   const published = st.snapshot.exists ? measure(st.snapshot.file, { readonly: true }) : null;
-  const changed =
-    !published ||
-    after.fingerprint !== published.fingerprint ||
-    after.counts.libraries !== published.counts.libraries ||
-    after.counts.pages !== published.counts.pages ||
-    after.counts.documents !== published.counts.documents;
-  if (!changed) {
+  if (!docsChanged(after, published)) {
     console.log(c.dim("\n  La base editable es igual al snapshot publicado: no hay nada para publicar."));
     return pause();
   }

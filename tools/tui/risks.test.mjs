@@ -1,7 +1,7 @@
 // Pruebas de la lógica pura del control de riesgos de una actualización.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { analyze, compareVersions, destructiveStatements, pickVersion } from "./risks.mjs";
+import { analyze, compareVersions, destructiveStatements, docsChanged, pickVersion } from "./risks.mjs";
 
 const ok = (counts) => ({ counts, integrity: "ok", fk: 0 });
 const counts = { libraries: 1, versions: 1, pages: 18, documents: 155, vectors: 0, embeddings: 0 };
@@ -105,6 +105,14 @@ test("pickVersion rechaza parciales, betas no publicadas y listas vacías", () =
   assert.equal(pickVersion(versions, "3.7.1-beta.1"), null);
   assert.equal(pickVersion(versions, null), null);
   assert.equal(pickVersion([], "latest"), null);
+});
+
+test("docsChanged compara huella y conteos contra el snapshot publicado", () => {
+  const base = { fingerprint: "a", counts: { libraries: 1, pages: 2, documents: 3 } };
+  assert.equal(docsChanged(base, { ...base }), false);
+  assert.equal(docsChanged({ ...base, fingerprint: "b" }, base), true);
+  assert.equal(docsChanged({ ...base, counts: { ...base.counts, documents: 4 } }, base), true);
+  assert.equal(docsChanged(base, null), true);
 });
 
 test("analyze limpio no reporta nada", () => {
